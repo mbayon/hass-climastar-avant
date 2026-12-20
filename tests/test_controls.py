@@ -59,22 +59,35 @@ async def test_counter():
     response.json = AsyncMock(return_value={"samples":[
         {"t":"9","counter":100}, {"t":10,"counter":"234"}, {"t":11,"counter":None},
         {"t":12,"counter":-1}]})
-    assert await ClimastarApiClient.async_get_heater_energy_counter(client, "g", 1) == 234
+    assert await ClimastarApiClient.async_get_heater_energy_sample(client, "g", 1) == (10, 234)
 
 
-async def test_energy_discovery(runtime):
+@pytest.fixture
+def meter(monkeypatch):
+    from custom_components.climastar_avant import sensor
+
+    store = AsyncMock()
+    store.async_load.return_value = None
+    registry = Mock()
+    registry.async_get_entity_id.return_value = None
+    monkeypatch.setattr(sensor.er, "async_get", Mock(return_value=registry))
+    monkeypatch.setattr(sensor, "Store", Mock(return_value=store))
+    return store, registry
+
+
+async def test_energy_discovery(runtime, meter):
     from custom_components.climastar_avant.sensor import async_setup_entry
 
     add = Mock()
     await async_setup_entry(None, Mock(runtime_data=runtime), add)
     (energy,), update_first = add.call_args.args
     assert update_first is True
-    runtime.client.async_get_heater_energy_counter.return_value = 12345
+    runtime.client.async_get_heater_energy_sample.return_value = (1, 12345)
     await energy.async_update()
-    assert energy.native_value == 1.2345
-    runtime.client.async_get_heater_energy_counter.return_value = None
+    assert energy.native_value == 12.345
+    runtime.client.async_get_heater_energy_sample.return_value = None
     await energy.async_update()
-    assert energy.native_value == 1.2345
+    assert energy.native_value == 12.345
 
 
 async def test_setup_preserves_siblings(runtime):
@@ -93,7 +106,7 @@ async def test_setup_preserves_siblings(runtime):
     assert "extra_options" not in sent
 
 
-async def test_energy_device_link_before_climate_setup(monkeypatch):
+async def test_energy_device_link_before_climate_setup(monkeypatch, meter):
     from custom_components.climastar_avant import entity, sensor
 
     runtime = ClimastarRuntime(AsyncMock(), Mock(), lambda gateway: "registry-id")
@@ -112,3 +125,32 @@ async def test_energy_device_link_before_climate_setup(monkeypatch):
     assert "via_device" not in info
     monkeypatch.delitem(entity.DeviceInfo.__annotations__, "via_device_id")
     assert energy.device_info["via_device"] == ("climastar_avant", "gateway")
+
+
+async def test_upgrade_restart_and_reset(runtime, meter):
+    from custom_components.climastar_avant.sensor import async_setup_entry
+
+    store, registry = meter
+    registry.async_get_entity_id.return_value = "sensor.existing"
+
+    async def discover():
+        add = Mock()
+        await async_setup_entry(None, Mock(runtime_data=runtime), add)
+        return add.call_args.args[0][0]
+
+    energy = await discover()
+    fetch = runtime.client.async_get_heater_energy_sample
+    fetch.side_effect = [None, (10, 123456), (11, 131350)]
+    await energy.async_update()
+    assert energy.native_value is None
+    await energy.async_update()
+    assert energy.native_value == 12.3456
+    await energy.async_update()
+    assert energy.native_value == pytest.approx(12.3456 + 7.894)
+    store.async_load.return_value = store.async_save.call_args.args[0]
+    energy = await discover()
+    fetch.side_effect = [(10, 123456), (11, 131350), (12, 132350), (13, 500)]
+    for expected in [20.2396, 20.2396, 21.2396, 21.7396]:
+        await energy.async_update()
+        assert energy.native_value == expected
+    assert store.async_save.await_count == 4
