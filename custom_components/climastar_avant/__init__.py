@@ -74,6 +74,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         hass, DOMAIN, "set_week", entity_domain="climate", func="async_set_week",
         schema={vol.Required("program"): dict, vol.Optional("expected"): dict},
     )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "boost", entity_domain="climate", func="async_boost",
+        schema={vol.Required("minutes"): vol.All(vol.Any(int, str), vol.Coerce(int), vol.In([30, 60, 120]))},
+    )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "cancel_boost", entity_domain="climate", func="async_cancel_boost",
+        schema={},
+    )
     await hass.http.async_register_static_paths([
         StaticPathConfig("/climastar_avant/week.js", str(Path(__file__).with_name("week.js")), False)
     ])

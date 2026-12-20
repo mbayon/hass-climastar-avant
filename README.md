@@ -154,3 +154,26 @@ Back up Home Assistant including the recorder and integration storage before
 upgrading. Keep the per-heater checkpoints with the corresponding history.
 A downgrade to the old conversion can look like a meter reset. If a rollback
 is necessary, avoid publishing old-scale readings into the corrected series.
+
+### Temporary Comfort and recovery
+
+The weekly card offers 30, 60 and 120 minute holds for Celsius heaters in
+Auto. Select **End boost** to resume the schedule early. Automations can call
+`climastar_avant.boost` with a climate target and `minutes`, or
+`climastar_avant.cancel_boost` with the same target. These actions leave the
+weekly program intact. Refresh the browser after updating the card.
+
+Home Assistant runs the timer. The heater holds its saved Comfort target in
+manual mode while disconnected. Keep HA running and the heater online.
+The integration persists the deadline and checks every 30 seconds, including
+after restart. It attempts to resume Auto when overdue or on window detection.
+A different manual target takes precedence. An identical manual target in
+the vendor app is indistinguishable from an active hold. Select Auto before
+disabling the integration during a boost.
+
+The climate attribute `comfort_recovery` tracks observations while the target
+matches Comfort, including scheduled periods. It shows the starting heater
+reading, target and minutes to first reach target minus 0.5 °C. Opening the
+card midway through a period shows the observations since the integration
+started tracking it. Restarting HA starts a new measurement. The last period
+remains visible until the next one. Use the climate history for earlier days.
