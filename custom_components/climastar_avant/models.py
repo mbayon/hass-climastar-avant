@@ -96,7 +96,7 @@ def gateway_from_raw(raw: dict[str, Any]) -> Gateway | None:
             lost=bool(node.get("lost", False)),
             status=dict(node.get("status") or {}),
             setup=dict(node.get("setup") or {}),
-            prog=dict(node.get("prog") or {}),
+            prog=dict(node["prog"]) if isinstance(node.get("prog"), dict) else {},
             version=dict(node.get("version") or {}),
         )
         gateway.heaters[address] = heater
