@@ -1,0 +1,18 @@
+set_week:
+  name: Set weekly heating program
+  description: Replace seven days of hourly modes. Sunday is day 0. Frost, Eco and Comfort are 0, 1 and 2.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant
+  fields:
+    program:
+      name: Weekly program
+      required: true
+      selector:
+        object: {}
+    expected:
+      name: Original weekly program
+      description: Reject the edit if the current schedule differs.
+      selector:
+        object: {}

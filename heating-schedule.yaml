@@ -1,0 +1,52 @@
+blueprint:
+  name: Follow a weekly temperature schedule
+  description: Apply a Schedule helper's temperature attribute at block changes. Use one controller per heater.
+  domain: automation
+  input:
+    heater:
+      name: Heater
+      selector:
+        entity:
+          domain: climate
+    timetable:
+      name: Schedule
+      selector:
+        entity:
+          domain: schedule
+    fallback:
+      name: Temperature outside blocks (Home Assistant units)
+      selector:
+        number:
+          min: 5
+          max: 86
+          step: 0.5
+          mode: box
+mode: restart
+variables:
+  plan: !input timetable
+  radiator: !input heater
+  setback: !input fallback
+  target_temp: "{{ state_attr(plan, 'temperature') if is_state(plan, 'on') else setback }}"
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: !input timetable
+  - trigger: state
+    entity_id: !input heater
+    from: ["unavailable", "unknown"]
+conditions:
+  - condition: template
+    value_template: >-
+      {{ states(plan) in ['on','off'] and has_value(radiator)
+         and is_number(target_temp)
+         and state_attr(radiator,'min_temp') | float(999) <= target_temp | float
+         <= state_attr(radiator,'max_temp') | float(-999)
+         and (states(radiator) != 'heat' or state_attr(radiator,'temperature') != target_temp | float) }}
+actions:
+  - action: climate.set_temperature
+    target:
+      entity_id: !input heater
+    data:
+      temperature: "{{ target_temp | float }}"
+      hvac_mode: heat

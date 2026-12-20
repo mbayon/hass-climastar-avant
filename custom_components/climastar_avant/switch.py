@@ -8,31 +8,14 @@ from homeassistant.components.switch import SwitchEntity, SwitchEntityDescriptio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import ClimastarHeaterEntity
 from .runtime import ClimastarRuntime
 
-_SETUP_FIELDS = frozenset(
-    {
-        "revision",
-        "sync_status",
-        "control_mode",
-        "units",
-        "power",
-        "offset",
-        "priority",
-        "away_mode",
-        "away_offset",
-        "modified_auto_span",
-        "window_mode_enabled",
-        "true_radiant_enabled",
-        "max_stemp_limit",
-    }
-)
-
 DESCRIPTIONS = (
+    SwitchEntityDescription(key="locked", name="Keypad lock", entity_category=EntityCategory.CONFIG),
+    SwitchEntityDescription(key="max_stemp_limit", name="Maximum temperature limit", entity_category=EntityCategory.CONFIG),
     SwitchEntityDescription(
         key="window_mode_enabled",
         translation_key="window_mode",
@@ -65,11 +48,16 @@ async def async_setup_entry(
         for gateway in runtime.gateways.values():
             for heater in gateway.heaters.values():
                 for description in DESCRIPTIONS:
-                    if description.key not in heater.setup:
+                    if description.key in ("locked","max_stemp_limit") and heater.version.get("pid") != "0308":
                         continue
-                    capability = _CAPABILITY_FIELDS[description.key]
+                    if description.key == "locked":
+                        if type(heater.status.get("locked")) is not bool:
+                            continue
+                    elif description.key not in heater.setup:
+                        continue
+                    capability = _CAPABILITY_FIELDS.get(description.key)
                     factory_options = heater.setup.get("factory_options", {})
-                    if isinstance(factory_options, dict) and not factory_options.get(
+                    if capability and isinstance(factory_options, dict) and not factory_options.get(
                         capability, False
                     ):
                         continue
@@ -104,7 +92,11 @@ class ClimastarSetupSwitch(ClimastarHeaterEntity, SwitchEntity):
 
     @property
     def is_on(self) -> bool | None:
+        if self._key == "locked":
+            return self.heater.status.get("locked")
         value = self.heater.setup.get(self._key)
+        if self._key == "max_stemp_limit":
+            return float(value or 0) > 0
         return bool(value) if value is not None else None
 
     async def async_turn_on(self, **kwargs: Any) -> None:
@@ -114,12 +106,13 @@ class ClimastarSetupSwitch(ClimastarHeaterEntity, SwitchEntity):
         await self._async_set_enabled(False)
 
     async def _async_set_enabled(self, enabled: bool) -> None:
-        setup = self.heater.setup
-        payload = {key: setup[key] for key in _SETUP_FIELDS if key in setup}
-        missing = _SETUP_FIELDS - payload.keys()
-        if missing:
-            raise HomeAssistantError("Heater setup is incomplete; try again after it syncs")
-        payload[self._key] = enabled
-        await self._runtime.client.async_update_heater_setup(
-            self._gateway_id, self._address, payload
-        )
+        if self.is_on == enabled:
+            return
+        if self._key == "locked":
+            async with self._runtime.settings_locks[self._gateway_id, self._address]:
+                await self.async_confirm_settings("status", {"locked": enabled}, {"locked": enabled})
+            return
+        value = enabled
+        if self._key == "max_stemp_limit":
+            value = "30.0" if enabled else "0.0"
+        await self.async_write_setup({self._key: value})

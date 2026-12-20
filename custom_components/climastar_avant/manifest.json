@@ -3,11 +3,11 @@
   "name": "Climastar Avant WiFi",
   "codeowners": [],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["http"],
   "documentation": "https://github.com/mbayon/hass-climastar-avant",
   "integration_type": "hub",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/your-github-username/home-assistant-climastar-avant/issues",
+  "issue_tracker": "https://github.com/mbayon/hass-climastar-avant/issues",
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

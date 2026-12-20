@@ -32,6 +32,7 @@ class ClimastarRuntime:
         self._task: asyncio.Task[None] | None = None
         self._stopping = False
         self.schedule_selection: dict[tuple[str, int], tuple[int, int]] = {}
+        self.settings_locks = defaultdict(asyncio.Lock)
         self._program_locks: dict[tuple[str, int], asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def async_start(self) -> None:
@@ -78,20 +79,31 @@ class ClimastarRuntime:
         self, gateway_id: str, address: int, mode: int
     ) -> None:
         """Change one hour while serializing Home Assistant schedule writes."""
+        day, hour = self.schedule_selection.get((gateway_id, address), (0, 0))
+        await self.async_set_week(gateway_id, address, slot=(day, hour, mode))
+
+    async def async_set_week(self, gateway_id, address, program=None, expected=None, *, slot=None):
+        """Serialize bulk and legacy edits under the same heater lock."""
         key = (gateway_id, address)
         async with self._program_locks[key]:
             heater = self.get_heater(gateway_id, address)
             if heater is None or not self.connected:
                 raise ValueError("Heater schedule is unavailable")
-            day, hour = self.schedule_selection.get(key, (0, 0))
-            program = normalized_program(heater.prog)
-            if program is None:
+            if heater.lost or not heater.installed or not self.gateways[gateway_id].connected:
+                raise ValueError("Heater offline")
+            current = normalized_program(heater.prog)
+            if current is None:
                 raise ValueError("Heater schedule is incomplete; wait for cloud sync")
-            if program[str(day)][hour] == mode:
+            if expected is not None and normalized_program(expected) != current:
+                raise ValueError("Schedule changed. Reload before saving.")
+            updated = changed_slot(current, *slot) if slot else normalized_program(program)
+            if updated is None:
+                raise ValueError("Expected seven days of 24 hourly modes")
+            if updated == current:
                 return
-            updated = changed_slot(program, day, hour, mode)
             await self.client.async_update_heater_program(gateway_id, address, updated)
-            heater.prog = updated
+            if normalized_program(heater.prog) == current:
+                heater.prog = updated
             self._notify()
 
     def async_apply_all_data(self, data: Any) -> None:

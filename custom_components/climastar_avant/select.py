@@ -26,13 +26,19 @@ async def async_setup_entry(
 ) -> None:
     """Discover three selectors for each heater with a complete program."""
     runtime = entry.runtime_data
-    added: set[tuple[str, int]] = set()
+    added: set[tuple] = set()
 
     def discover() -> None:
         new = []
         for gateway in runtime.gateways.values():
             for heater in gateway.heaters.values():
                 key = (gateway.device_id, heater.address)
+                for field in CHOICES:
+                    marker = (*key, field)
+                    if (heater.version.get("pid") == "0308" and marker not in added
+                            and heater.setup.get(field) in CHOICES[field]):
+                        added.add(marker)
+                        new.append(Setting(runtime, *key, field))
                 if key in added or normalized_program(heater.prog) is None:
                     continue
                 added.add(key)
@@ -95,3 +101,34 @@ class ClimastarScheduleSelect(ClimastarHeaterEntity, SelectEntity):
                 )
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
+
+
+CHOICES = {
+    "priority": {key: key for key in ("low", "medium", "high")},
+    "units": {"C": "Celsius", "F": "Fahrenheit"},
+    "control_mode": dict(enumerate(["Hysteresis 0.2 °C", "Hysteresis 0.3 °C",
+                                    "Hysteresis 0.5 °C", "Hysteresis 0.7 °C", "PID"])),
+}
+
+
+class Setting(ClimastarHeaterEntity, SelectEntity):
+    """Enumerated setup fields for the Avant triac model."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, runtime, gateway, address, field):
+        self._key = field
+        self._attr_name = field.replace("_", " ").capitalize()
+        self._attr_options = list(CHOICES[field].values())
+        super().__init__(runtime, gateway, address)
+
+    @property
+    def current_option(self):
+        return CHOICES[self._key].get(self.heater.setup.get(self._key))
+
+    async def async_select_option(self, option):
+        for value, label in CHOICES[self._key].items():
+            if label == option:
+                await self.async_write_setup({self._key: value})
+                return
+        raise HomeAssistantError("Unknown heater setting")
