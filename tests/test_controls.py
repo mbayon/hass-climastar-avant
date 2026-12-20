@@ -91,3 +91,24 @@ async def test_setup_preserves_siblings(runtime):
     sent = runtime.client.async_update_heater_setup.await_args.args[2]
     assert sent["priority"] == "high" and sent["units"] == "C"
     assert "extra_options" not in sent
+
+
+async def test_energy_device_link_before_climate_setup(monkeypatch):
+    from custom_components.climastar_avant import entity, sensor
+
+    runtime = ClimastarRuntime(AsyncMock(), Mock(), lambda gateway: "registry-id")
+    add = Mock()
+    await sensor.async_setup_entry(None, Mock(runtime_data=runtime), add)
+    runtime.async_apply_all_data({
+        "dev_id": "gateway", "devData": {"nodes": [
+            {"type": "htr", "addr": 1, "uid": "stable"}
+        ]}
+    })
+    (energy,), update_first = add.call_args.args
+    assert update_first and energy.unique_id == "stable-energy_consumption"
+    monkeypatch.setitem(entity.DeviceInfo.__annotations__, "via_device_id", str)
+    info = energy.device_info
+    assert info["via_device_id"] == "registry-id"
+    assert "via_device" not in info
+    monkeypatch.delitem(entity.DeviceInfo.__annotations__, "via_device_id")
+    assert energy.device_info["via_device"] == ("climastar_avant", "gateway")

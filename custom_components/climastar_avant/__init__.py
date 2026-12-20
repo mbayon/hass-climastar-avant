@@ -6,10 +6,11 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import aiohttp_client
+from homeassistant.helpers import aiohttp_client, device_registry as dr
 
 from .api import ClimastarApiClient, ClimastarAuthError
 from .const import CONF_EMAIL, CONF_PASSWORD, DOMAIN, PLATFORMS
+from .models import Gateway
 from .runtime import ClimastarRuntime
 
 _LOGGER = logging.getLogger(__name__)
@@ -32,7 +33,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ClimastarConfigEntry) ->
     def start_reauth() -> None:
         hass.async_create_task(hass.config_entries.async_start_reauth(entry))
 
-    runtime = ClimastarRuntime(client, start_reauth)
+    device_registry = dr.async_get(hass)
+
+    def register_gateway(gateway: Gateway) -> str:
+        """Register the parent before any platform discovers its children."""
+        device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={(DOMAIN, gateway.device_id)},
+            name=gateway.name,
+            manufacturer="Climastar",
+            model="Climastar Avant WiFi Gateway",
+            sw_version=gateway.firmware,
+        )
+        return device.id
+
+    runtime = ClimastarRuntime(client, start_reauth, register_gateway)
     entry.runtime_data = runtime
     await runtime.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

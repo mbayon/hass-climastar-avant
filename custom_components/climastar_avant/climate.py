@@ -10,7 +10,6 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers import device_registry as dr
 
 from .entity import ClimastarHeaterEntity
 from .runtime import ClimastarRuntime
@@ -18,19 +17,10 @@ from .runtime import ClimastarRuntime
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[ClimastarRuntime], async_add_entities: AddEntitiesCallback) -> None:
     runtime = entry.runtime_data
-    device_registry = dr.async_get(hass)
     entities: dict[tuple[str, int], ClimastarClimate] = {}
     def discover() -> None:
         new = []
         for gateway in runtime.gateways.values():
-            device_registry.async_get_or_create(
-                config_entry_id=entry.entry_id,
-                identifiers={("climastar_avant", gateway.device_id)},
-                name=gateway.name,
-                manufacturer="Climastar",
-                model="Climastar Avant WiFi Gateway",
-                sw_version=gateway.firmware,
-            )
             for heater in gateway.heaters.values():
                 key = (gateway.device_id, heater.address)
                 if key not in entities:

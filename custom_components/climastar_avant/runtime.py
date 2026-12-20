@@ -23,7 +23,14 @@ Listener = Callable[[], None]
 class ClimastarRuntime:
     """Owns WebSocket lifecycle and normalized account state."""
 
-    def __init__(self, client: ClimastarApiClient, on_auth_failure: Callable[[], None]) -> None:
+    def __init__(
+        self,
+        client: ClimastarApiClient,
+        on_auth_failure: Callable[[], None],
+        register_gateway: Callable[[Gateway], str] | None = None,
+    ) -> None:
+        self._register_gateway = register_gateway
+        self.gateway_registry_ids: dict[str, str] = {}
         self.client = client
         self._on_auth_failure = on_auth_failure
         self.gateways: dict[str, Gateway] = {}
@@ -120,6 +127,10 @@ class ClimastarRuntime:
             elif isinstance(value, list):
                 for child in value: walk(child)
         walk(data)
+        if self._register_gateway:
+            self.gateway_registry_ids = {
+                key: self._register_gateway(gateway) for key, gateway in found.items()
+            }
         self.gateways = found
         self._notify()
 
