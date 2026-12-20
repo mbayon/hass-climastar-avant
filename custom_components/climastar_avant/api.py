@@ -98,8 +98,8 @@ class ClimastarApiClient:
                 await self.async_refresh()
             return self._access_token
 
-    async def _async_update_heater_status(
-        self, gateway_id: str, address: int, body: dict[str, str]
+    async def async_update_heater_status(
+        self, gateway_id: str, address: int, body: dict[str, Any]
     ) -> None:
         """Send a verified status update; the subsequent push update is authoritative."""
         token = await self.async_access_token()
@@ -110,7 +110,7 @@ class ClimastarApiClient:
                 if response.status in (401, 403):
                     raise ClimastarAuthError("Authorization rejected")
                 if response.status not in (200, 201, 202, 204):
-                    raise ClimastarConnectionError(f"Temperature write returned HTTP {response.status}")
+                    raise ClimastarConnectionError(f"Heater status write returned HTTP {response.status}")
         except aiohttp.ClientError as err:
             raise ClimastarConnectionError("Could not update Climastar heater status") from err
 
@@ -118,7 +118,7 @@ class ClimastarApiClient:
         self, gateway_id: str, address: int, temperature: float, unit: str
     ) -> None:
         """Set a manual target temperature using the official app's payload."""
-        await self._async_update_heater_status(
+        await self.async_update_heater_status(
             gateway_id,
             address,
             {"mode": "manual", "stemp": str(temperature), "units": unit},
@@ -144,7 +144,7 @@ class ClimastarApiClient:
             body = {"mode": "manual", "stemp": str(temperature), "units": unit}
         else:
             raise ValueError("Manual mode requires a target temperature and unit")
-        await self._async_update_heater_status(gateway_id, address, body)
+        await self.async_update_heater_status(gateway_id, address, body)
         _LOGGER.debug("Mode request accepted for gateway %s heater %s", gateway_id, address)
 
     async def async_update_heater_setup(
@@ -223,18 +223,18 @@ class ClimastarApiClient:
         samples = payload.get("samples") if isinstance(payload, dict) else None
         if not isinstance(samples, list):
             return None
-        latest: dict[str, Any] | None = None
+        valid = []
         for sample in samples:
             if not isinstance(sample, dict):
                 continue
-            if latest is None or sample.get("t", 0) > latest.get("t", 0):
-                latest = sample
-        if latest is None:
-            return None
-        try:
-            return int(latest["counter"])
-        except (KeyError, TypeError, ValueError):
-            return None
+            try:
+                timestamp = int(str(sample["t"]))
+                counter = int(str(sample["counter"]))
+            except (KeyError, ValueError):
+                continue
+            if timestamp > 0 and counter >= 0:
+                valid.append((timestamp, counter))
+        return max(valid)[1] if valid else None
 
     async def async_connect_websocket(self) -> aiohttp.ClientWebSocketResponse:
         """Open an authenticated user WebSocket."""

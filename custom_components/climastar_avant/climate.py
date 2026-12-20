@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .schedule import normalized_program
 from homeassistant.components.climate import ClimateEntity, HVACAction, HVACMode
 from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.config_entries import ConfigEntry
@@ -44,10 +45,9 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
     """A heater represented with the limited, verified climate API surface."""
 
     _key = "climate"
-    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
     # Both values are verified in the official web application's API traffic.
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT]
-    _attr_preset_modes = ["Auto", "Manual"]
     _attr_target_temperature_step = 0.5
 
     @property
@@ -61,25 +61,6 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
             return HVACMode.HEAT
         return None
     @property
-    def preset_mode(self) -> str | None:
-        """Show the vendor's explicit schedule or manual choice."""
-        mode = self.heater.status.get("mode")
-        if mode == "auto":
-            return "Auto"
-        if mode in {"manual", "modified_auto"}:
-            return "Manual"
-        return None
-
-    async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Select automatic schedule or manual setpoint control."""
-        if preset_mode == "Auto":
-            await self.async_set_hvac_mode(HVACMode.AUTO)
-        elif preset_mode == "Manual":
-            await self.async_set_hvac_mode(HVACMode.HEAT)
-        else:
-            raise HomeAssistantError(f"Unsupported Climastar preset: {preset_mode}")
-
-    @property
     def temperature_unit(self) -> str:
         return UnitOfTemperature.FAHRENHEIT if self.heater.unit == "F" else UnitOfTemperature.CELSIUS
     @property
@@ -90,9 +71,41 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
     def hvac_action(self) -> HVACAction | None:
         return HVACAction.HEATING if self.heater.status.get("active") else HVACAction.IDLE
     @property
-    def extra_state_attributes(self) -> dict[str, str]:
+    def min_temp(self):
+        return 41 if self.heater.unit == "F" else 5
+
+    @property
+    def max_temp(self):
+        try:
+            cap = float(self.heater.setup.get("max_stemp_limit") or 0)
+        except (ValueError, TypeError):
+            cap = 0
+        limit = cap if 16 <= cap <= 30 else 30
+        return limit * 1.8 + 32 if self.heater.unit == "F" else limit
+
+    async def async_set_week(self, program, expected=None):
+        try:
+            await self._runtime.async_set_week(
+                self._gateway_id, self._address, program, expected
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+
+    @property
+    def extra_state_attributes(self) -> dict:
         mode = self.heater.status.get("mode")
-        return {"native_mode": str(mode)} if mode is not None else {}
+        return {
+            "native_mode": mode,
+            "weekly_program": normalized_program(self.heater.prog),
+            "program_temperatures": [
+                self.heater.status.get(k) for k in ("ice_temp", "eco_temp", "comf_temp")
+            ],
+            "program_units": self.heater.unit,
+            **{k: self.heater.status[k] for k in (
+                "true_radiant_active", "boost", "runback", "presence", "locked"
+            ) if k in self.heater.status},
+        }
+
     async def async_set_temperature(self, **kwargs: float) -> None:
         temperature = kwargs.get("temperature")
         if temperature is None: return

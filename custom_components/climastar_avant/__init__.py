@@ -45,3 +45,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: ClimastarConfigEntry) -
     if unloaded:
         await entry.runtime_data.async_stop()
     return unloaded
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Serve the optional schedule editor once across accounts."""
+    from pathlib import Path
+    from homeassistant.components.http import StaticPathConfig
+
+    import voluptuous as vol
+    from homeassistant.helpers.service import async_register_platform_entity_service
+
+    async_register_platform_entity_service(
+        hass, DOMAIN, "set_week", entity_domain="climate", func="async_set_week",
+        schema={vol.Required("program"): dict, vol.Optional("expected"): dict},
+    )
+    await hass.http.async_register_static_paths([
+        StaticPathConfig("/climastar_avant/week.js", str(Path(__file__).with_name("week.js")), False)
+    ])
+    return True

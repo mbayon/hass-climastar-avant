@@ -37,7 +37,7 @@ DESCRIPTIONS = (
     ),
     SensorEntityDescription(key="pcb_temperature", translation_key="pcb_temperature", device_class=SensorDeviceClass.TEMPERATURE, native_unit_of_measurement=UnitOfTemperature.CELSIUS, entity_category=EntityCategory.DIAGNOSTIC),
     SensorEntityDescription(key="rated_power", translation_key="rated_power", device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.WATT, entity_category=EntityCategory.DIAGNOSTIC),
-    SensorEntityDescription(key="duty", translation_key="duty", native_unit_of_measurement="%", entity_category=EntityCategory.DIAGNOSTIC),
+    SensorEntityDescription(key="duty", state_class=SensorStateClass.MEASUREMENT, translation_key="duty", native_unit_of_measurement="%", entity_category=EntityCategory.DIAGNOSTIC),
     SensorEntityDescription(key="error_code", translation_key="error_code", entity_category=EntityCategory.DIAGNOSTIC),
 )
 
@@ -51,7 +51,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[ClimastarRun
                 for description in DESCRIPTIONS:
                     key = (gateway.device_id, heater.address, description.key)
                     if key not in added: added.add(key); new.append(ClimastarSensor(runtime, gateway.device_id, heater.address, description))
-        if new: async_add_entities(new)
+        if new:
+            async_add_entities([e for e in new if not e.should_poll])
+            async_add_entities([e for e in new if e.should_poll], True)
     runtime.add_listener(discover); discover()
 
 class ClimastarSensor(ClimastarHeaterEntity, SensorEntity):
