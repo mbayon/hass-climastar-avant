@@ -16,13 +16,23 @@ No API key, gateway ID, serial number, or developer credentials are required.
 - An Energy Dashboard-compatible cumulative **Energy consumption** sensor for every heater, plus diagnostic sensors for PCB temperature, rated power, duty, and error code.
 - Window-open and presence binary sensors when the heater reports those values.
 - Configuration switches for Window mode and True Radiant where the heater supports them.
+- Weekly schedule selectors for each heater: choose a day, hour, then Frost, Eco, or Comfort. The full vendor program is validated before a single-hour change is submitted.
+- Explicit **Auto** and **Manual** climate presets.
 - Home Assistant UI configuration and reauthentication.
 
 ## Important behavior
 
-The official app exposes **Auto** (the heater's configured schedule) and **Manual** control. The integration maps these to Home Assistant **Auto** and **Heat**. Changing the target temperature selects Manual mode. The cloud's next push update is treated as the source of truth, so the interface may briefly show the prior target after a change.
+The official app exposes **Auto** (the heater's configured schedule) and **Manual** control. Home Assistant has no Manual HVAC mode, so the integration keeps its compatible Auto/Heat modes and adds explicit Auto/Manual presets. Changing the target temperature selects Manual mode. The cloud's next push update is treated as the source of truth, so the interface may briefly show the prior target after a change.
 
 The integration deliberately does **not** run a thermostat or heating strategy of its own. Use Home Assistant automations, schedules, window sensors, occupancy sensors, weather, or an external thermostat to decide when and how to change a heater's target temperature.
+
+## Weekly schedule
+
+Each heater has **Schedule day**, **Schedule hour**, and **Scheduled mode** select entities. Pick a day, then an hour, then choose Frost, Eco, or Comfort for that slot. Sunday is day 0 in the vendor program. The selected day and hour are interface state and reset to Sunday 00:00 when Home Assistant restarts. The mode value is the actual program stored by the heater.
+
+The integration submits the entire seven-day program because that is the official app's verified write format. It refuses to write when the program is incomplete or contains an unknown value. Home Assistant serializes its own edits per heater, but simultaneous edits in the Climastar app can still conflict; avoid editing from both at once. The cloud's subsequent push update remains authoritative. Schedule changes take effect when the heater is in Auto.
+
+The schedule interface edits hourly slots. Copy Day and Frost/Eco/Comfort setpoint editing are not exposed yet.
 
 ## Energy Dashboard
 
@@ -32,10 +42,10 @@ Every heater provides a native cumulative `Energy consumption` sensor in kWh, so
 
 The following controls are intentionally absent because their cloud write behavior has not been verified:
 
-- Schedules, away mode, comfort/eco/frost modes, and program editing
+- Copy Day, away mode, and Frost/Eco/Comfort temperature editing
 - Boost and lock configuration
 - Power-limit configuration
-- A manual on/off or HVAC-mode control
+- A separate heater power-off control
 
 Reliability takes priority over presenting controls that may not operate safely or as expected.
 
