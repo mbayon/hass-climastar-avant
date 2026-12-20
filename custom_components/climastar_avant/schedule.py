@@ -14,6 +14,8 @@ def normalized_program(raw: Any) -> dict[str, list[int]] | None:
         return None
     if isinstance(raw.get("prog"), dict):
         raw = raw["prog"]
+    if {str(key) for key in raw} != {str(day) for day in range(7)}:
+        return None
     result: dict[str, list[int]] = {}
     for day in range(7):
         slots = raw.get(str(day), raw.get(day))
