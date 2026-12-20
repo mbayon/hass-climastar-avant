@@ -28,7 +28,7 @@ The integration deliberately does **not** run a thermostat or heating strategy o
 
 ## Weekly schedule
 
-Each heater has **Schedule day**, **Schedule hour**, and **Scheduled mode** select entities. Pick a day, then an hour, then choose Frost, Eco, or Comfort for that slot. Sunday is day 0 in the vendor program. The selected day and hour are interface state and reset to Sunday 00:00 when Home Assistant restarts. The mode value is the actual program stored by the heater.
+Each heater has **Schedule day**, **Schedule hour**, and **Scheduled mode** select entities. Pick a day, then an hour, then choose Frost, Eco, or Comfort for that slot. Sunday is day 0 in the vendor program. The selected day and hour are interface state and reset to Sunday 00:00 when Home Assistant restarts. The mode value follows the latest accepted write and subsequent cloud push update.
 
 The integration submits the entire seven-day program because that is the official app's verified write format. It refuses to write when the program is incomplete or contains an unknown value. Home Assistant serializes its own edits per heater, but simultaneous edits in the Climastar app can still conflict; avoid editing from both at once. The cloud's subsequent push update remains authoritative. Schedule changes take effect when the heater is in Auto.
 
