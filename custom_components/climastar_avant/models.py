@@ -23,6 +23,7 @@ class Heater:
     lost: bool = False
     status: dict[str, Any] = field(default_factory=dict)
     setup: dict[str, Any] = field(default_factory=dict)
+    prog: dict[str, Any] = field(default_factory=dict)
     version: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -44,6 +45,8 @@ class Heater:
 
     def update_resource(self, resource: str, body: dict[str, Any]) -> None:
         """Merge one resource update received from the push service."""
+        if resource == "prog" and isinstance(body.get("prog"), dict):
+            body = body["prog"]
         target = getattr(self, resource, None)
         if isinstance(target, dict):
             target.update(body)
@@ -93,6 +96,7 @@ def gateway_from_raw(raw: dict[str, Any]) -> Gateway | None:
             lost=bool(node.get("lost", False)),
             status=dict(node.get("status") or {}),
             setup=dict(node.get("setup") or {}),
+            prog=dict(node.get("prog") or {}),
             version=dict(node.get("version") or {}),
         )
         gateway.heaters[address] = heater
