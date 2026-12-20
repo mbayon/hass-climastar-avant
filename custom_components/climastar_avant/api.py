@@ -190,14 +190,10 @@ class ClimastarApiClient:
                 "Could not update Climastar heater program"
             ) from err
 
-    async def async_get_heater_energy_counter(
+    async def async_get_heater_energy_sample(
         self, gateway_id: str, address: int
-    ) -> int | None:
-        """Return the latest vendor energy counter for a heater.
-
-        The official app reads this endpoint hourly.  Its counter is in tenths
-        of a watt-hour and is monotonic for the lifetime of the heater.
-        """
+    ) -> tuple[int, int] | None:
+        """Return the latest sample timestamp and cumulative watt-hours."""
         token = await self.async_access_token()
         headers = {"Authorization": f"Bearer {token}", "X-SerialId": SERIAL_ID}
         end = datetime.now(UTC)
@@ -234,7 +230,7 @@ class ClimastarApiClient:
                 continue
             if timestamp > 0 and counter >= 0:
                 valid.append((timestamp, counter))
-        return max(valid)[1] if valid else None
+        return max(valid, default=None)
 
     async def async_connect_websocket(self) -> aiohttp.ClientWebSocketResponse:
         """Open an authenticated user WebSocket."""

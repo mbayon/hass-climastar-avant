@@ -136,3 +136,21 @@ Debug logging and downloaded diagnostics intentionally omit passwords, access to
 ## Support
 
 Please report reproducible problems in the [GitHub issue tracker](https://github.com/mbayon/hass-climastar-avant/issues). Do not include credentials, tokens, HAR files, or private location information in an issue.
+
+### Energy upgrade from 0.3.1 and earlier
+
+Earlier versions counted 1,000 counter steps as 0.1 kWh. Starting with 0.3.2,
+each 1,000 Wh increase adds 1 kWh. For a registered heater the first successful
+sample establishes a baseline at the old scale. This includes any usage up to
+that sample. Subsequent readings count at the corrected rate. A new heater
+starts at the vendor counter in kWh.
+
+Existing entity IDs and recorder statistics stay in place. Earlier days remain
+underreported. Compare changes over complete days after the upgrade, since
+the displayed cumulative value includes the old baseline. Hourly sampling can
+shift some usage across midnight.
+
+Back up Home Assistant including the recorder and integration storage before
+upgrading. Keep the per-heater checkpoints with the corresponding history.
+A downgrade to the old conversion can look like a meter reset. If a rollback
+is necessary, avoid publishing old-scale readings into the corrected series.
