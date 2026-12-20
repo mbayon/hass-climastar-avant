@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from collections import defaultdict
 from typing import Any
 
 import aiohttp
@@ -13,6 +14,7 @@ import aiohttp
 from .api import ClimastarApiClient, ClimastarAuthError, ClimastarConnectionError
 from .const import RECONNECT_MAX_DELAY
 from .models import Gateway, Heater, gateway_from_raw
+from .schedule import changed_slot, normalized_program
 
 _LOGGER = logging.getLogger(__name__)
 Listener = Callable[[], None]
@@ -29,6 +31,8 @@ class ClimastarRuntime:
         self._listeners: set[Listener] = set()
         self._task: asyncio.Task[None] | None = None
         self._stopping = False
+        self.schedule_selection: dict[tuple[str, int], tuple[int, int]] = {}
+        self._program_locks: dict[tuple[str, int], asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def async_start(self) -> None:
         self._stopping = False
@@ -55,6 +59,40 @@ class ClimastarRuntime:
     def get_heater(self, gateway_id: str, address: int) -> Heater | None:
         gateway = self.gateways.get(gateway_id)
         return gateway.heaters.get(address) if gateway else None
+
+    def set_schedule_selection(
+        self, gateway_id: str, address: int, *, day: int | None = None,
+        hour: int | None = None
+    ) -> None:
+        """Select the day and hour displayed by this heater's controls."""
+        key = (gateway_id, address)
+        previous_day, previous_hour = self.schedule_selection.get(key, (0, 0))
+        selected_day = previous_day if day is None else day
+        selected_hour = previous_hour if hour is None else hour
+        if selected_day not in range(7) or selected_hour not in range(24):
+            raise ValueError("Invalid schedule day or hour")
+        self.schedule_selection[key] = (selected_day, selected_hour)
+        self._notify()
+
+    async def async_set_schedule_mode(
+        self, gateway_id: str, address: int, mode: int
+    ) -> None:
+        """Change one hour while serializing Home Assistant schedule writes."""
+        key = (gateway_id, address)
+        async with self._program_locks[key]:
+            heater = self.get_heater(gateway_id, address)
+            if heater is None or not self.connected:
+                raise ValueError("Heater schedule is unavailable")
+            day, hour = self.schedule_selection.get(key, (0, 0))
+            program = normalized_program(heater.prog)
+            if program is None:
+                raise ValueError("Heater schedule is incomplete; wait for cloud sync")
+            if program[str(day)][hour] == mode:
+                return
+            updated = changed_slot(program, day, hour, mode)
+            await self.client.async_update_heater_program(gateway_id, address, updated)
+            heater.prog = updated
+            self._notify()
 
     def async_apply_all_data(self, data: Any) -> None:
         """Apply snapshot recursively, accepting homes or a direct device list."""

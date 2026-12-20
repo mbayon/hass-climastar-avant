@@ -44,9 +44,10 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
     """A heater represented with the limited, verified climate API surface."""
 
     _key = "climate"
-    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
+    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE
     # Both values are verified in the official web application's API traffic.
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT]
+    _attr_preset_modes = ["Auto", "Manual"]
     _attr_target_temperature_step = 0.5
 
     @property
@@ -59,6 +60,25 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
         if self.heater.status.get("mode") in {"manual", "modified_auto"}:
             return HVACMode.HEAT
         return None
+    @property
+    def preset_mode(self) -> str | None:
+        """Show the vendor's explicit schedule or manual choice."""
+        mode = self.heater.status.get("mode")
+        if mode == "auto":
+            return "Auto"
+        if mode in {"manual", "modified_auto"}:
+            return "Manual"
+        return None
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Select automatic schedule or manual setpoint control."""
+        if preset_mode == "Auto":
+            await self.async_set_hvac_mode(HVACMode.AUTO)
+        elif preset_mode == "Manual":
+            await self.async_set_hvac_mode(HVACMode.HEAT)
+        else:
+            raise HomeAssistantError(f"Unsupported Climastar preset: {preset_mode}")
+
     @property
     def temperature_unit(self) -> str:
         return UnitOfTemperature.FAHRENHEIT if self.heater.unit == "F" else UnitOfTemperature.CELSIUS

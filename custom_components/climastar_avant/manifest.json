@@ -4,10 +4,10 @@
   "codeowners": [],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/your-github-username/home-assistant-climastar-avant",
+  "documentation": "https://github.com/mbayon/hass-climastar-avant",
   "integration_type": "hub",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/your-github-username/home-assistant-climastar-avant/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
