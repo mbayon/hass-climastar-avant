@@ -168,6 +168,28 @@ class ClimastarApiClient:
             raise ClimastarConnectionError("Could not update Climastar heater setup") from err
         _LOGGER.debug("Setup request accepted for gateway %s heater %s", gateway_id, address)
 
+    async def async_update_heater_program(
+        self, gateway_id: str, address: int, program: dict[str, list[int]]
+    ) -> None:
+        """Write the full weekly program using the official app's payload."""
+        token = await self.async_access_token()
+        headers = {"Authorization": f"Bearer {token}", "X-SerialId": SERIAL_ID}
+        url = f"{API_BASE}/api/v2/devs/{gateway_id}/htr/{address}/prog"
+        try:
+            async with self._session.post(
+                url, json={"prog": program}, headers=headers, timeout=HTTP_TIMEOUT
+            ) as response:
+                if response.status in (401, 403):
+                    raise ClimastarAuthError("Authorization rejected")
+                if response.status not in (200, 201, 202, 204):
+                    raise ClimastarConnectionError(
+                        f"Heater program write returned HTTP {response.status}"
+                    )
+        except aiohttp.ClientError as err:
+            raise ClimastarConnectionError(
+                "Could not update Climastar heater program"
+            ) from err
+
     async def async_get_heater_energy_counter(
         self, gateway_id: str, address: int
     ) -> int | None:
