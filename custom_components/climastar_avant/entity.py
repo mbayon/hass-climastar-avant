@@ -56,15 +56,21 @@ class ClimastarHeaterEntity(Entity):
     @property
     def device_info(self) -> DeviceInfo:
         heater, gateway = self.heater, self._runtime.gateways[self._gateway_id]
-        return DeviceInfo(
+        info = DeviceInfo(
             identifiers={(DOMAIN, f"heater-{heater.stable_id}")},
             name=heater.name,
             manufacturer="Climastar",
             model="Climastar Avant WiFi Heater",
             hw_version=str(heater.version.get("hw_version")) if heater.version.get("hw_version") else None,
             sw_version=str(heater.version.get("fw_version")) if heater.version.get("fw_version") else None,
-            via_device=(DOMAIN, gateway.device_id),
         )
+        if "via_device_id" in DeviceInfo.__annotations__:
+            if parent := self._runtime.gateway_registry_ids.get(gateway.device_id):
+                info["via_device_id"] = parent
+        else:
+            # Older HA releases resolve the gateway by identifier.
+            info["via_device"] = (DOMAIN, gateway.device_id)
+        return info
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._runtime.add_listener(self.async_write_ha_state))
