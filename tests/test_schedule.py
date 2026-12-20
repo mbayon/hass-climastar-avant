@@ -31,6 +31,7 @@ def test_accepts_wrapped_vendor_program() -> None:
         {str(day): [0] * 23 for day in range(7)},
         {str(day): [3] * 24 for day in range(7)},
         {str(day): [True] * 24 for day in range(7)},
+        {**{str(day): [0] * 24 for day in range(7)}, "new_field": 1},
     ],
 )
 def test_rejects_incomplete_or_unknown_program(bad: object) -> None:
