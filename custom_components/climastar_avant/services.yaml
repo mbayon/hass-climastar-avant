@@ -16,3 +16,27 @@ set_week:
       description: Reject the edit if the current schedule differs.
       selector:
         object: {}
+boost:
+  name: Temporary Comfort
+  description: Hold the heater's Comfort temperature and resume Auto when the timer expires. Requires Home Assistant and cloud connectivity to end.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant
+  fields:
+    minutes:
+      name: Duration
+      required: true
+      selector:
+        select:
+          options:
+            - {value: "30", label: "30 minutes"}
+            - {value: "60", label: "60 minutes"}
+            - {value: "120", label: "120 minutes"}
+cancel_boost:
+  name: End temporary Comfort
+  description: Resume Auto if the heater is still following this boost.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant

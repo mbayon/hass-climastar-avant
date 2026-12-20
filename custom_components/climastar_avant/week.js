@@ -27,6 +27,10 @@ class ClimastarWeek extends HTMLElement {
       this.entity &&
       state.state === this.entity.state &&
       [
+        "boost_until",
+        "comfort_recovery",
+        "native_mode",
+        "locked",
         "weekly_program",
         "program_temperatures",
         "program_units",
@@ -53,6 +57,22 @@ class ClimastarWeek extends HTMLElement {
     this.draft = structuredClone(this.live);
     this.message = "";
     this.render();
+  }
+  async boost(minutes) {
+    this.boostBusy = true;
+    this.boostError = "";
+    this.render();
+    try {
+      await this.ha.callService("climastar_avant", minutes ? "boost" : "cancel_boost", {
+        entity_id: this.idForHeater,
+        ...(minutes ? { minutes } : {}),
+      });
+    } catch (error) {
+      this.boostError = error.message || "Check the heater before retrying";
+    } finally {
+      this.boostBusy = false;
+      this.render();
+    }
   }
   async save() {
     this.busy = true;
@@ -91,7 +111,11 @@ class ClimastarWeek extends HTMLElement {
       b{position:sticky;top:0;background:var(--card-background-color);padding:8px 0}
       small{font-variant-numeric:tabular-nums}
       #save{background:var(--primary-color);color:var(--text-primary-color)}
-    </style><ha-card><h3></h3><div class="bar" id="tools"></div>
+      #comfort{padding:12px;background:var(--secondary-background-color);border-radius:12px;margin-bottom:16px}
+      #comfort button{background:var(--card-background-color);border:1px solid var(--divider-color)}
+      #comfort small{display:block;color:var(--secondary-text-color);line-height:1.55}
+      #comfort [role=alert]{color:var(--error-color)}
+    </style><ha-card><h3></h3><div id="comfort" hidden></div><div class="bar" id="tools"></div>
       <div class="grid"></div><div class="bar" id="copy"></div>
       <div class="bar"><button id="save">Save week</button><button id="reset">Discard</button>
       <span role="status"></span></div></ha-card>`;
@@ -105,6 +129,33 @@ class ClimastarWeek extends HTMLElement {
     };
     const a = this.entity?.attributes;
     q("h3").textContent = a?.friendly_name || this.idForHeater;
+    if (this.live && a?.program_units === "C") {
+      const panel = q("#comfort");
+      panel.hidden = false;
+      const clock = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const until = a.boost_until;
+      add(panel, "strong", until ? "Boost until " + clock(until) :
+        "Temporary Comfort · " + a.program_temperatures[2] + " °C");
+      const actions = add(panel, "div", "");
+      actions.className = "bar";
+      if (until) {
+        add(actions, "button", "End boost", () => this.boost(0)).disabled = this.boostBusy;
+      } else {
+        for (const n of [30, 60, 120])
+          add(actions, "button", n + " min", () => this.boost(n)).disabled =
+            this.boostBusy || a.native_mode !== "auto" || a.locked;
+      }
+      add(panel, "small", !until && a.native_mode !== "auto" ? "Select Auto to start a boost." :
+        "Auto resumes when Home Assistant and the heater are online.");
+      if (this.boostError) add(panel, "small", this.boostError).setAttribute("role", "alert");
+      const r = a.comfort_recovery;
+      if (r) {
+        const outcome = r.minutes != null ? r.minutes + " min to within 0.5 °C" :
+          r.ended ? "ended below target" : "warming up";
+        add(panel, "small", (r.ended ? "Last" : "Current") + " Comfort · " +
+          clock(r.started) + " · " + r.initial + " → " + r.target + " °C · " + outcome);
+      }
+    }
     const stale = JSON.stringify(this.base) !== JSON.stringify(this.live);
     const status = q("[role=status]");
     const update = () => {

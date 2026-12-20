@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from .comfort import Comfort
 from .schedule import normalized_program
+from homeassistant.util import dt as dt_util
 from homeassistant.components.climate import ClimateEntity, HVACAction, HVACMode
 from homeassistant.components.climate.const import ClimateEntityFeature
 from homeassistant.config_entries import ConfigEntry
@@ -39,6 +41,22 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
     # Both values are verified in the official web application's API traffic.
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT]
     _attr_target_temperature_step = 0.5
+
+    def __init__(self, runtime, gateway_id, address):
+        super().__init__(runtime, gateway_id, address)
+        self.comfort = Comfort(self)
+
+    async def async_added_to_hass(self):
+        await self.comfort.setup()
+        await super().async_added_to_hass()
+
+    async def async_boost(self, minutes):
+        await self.comfort.start(minutes)
+
+    async def async_cancel_boost(self):
+        async with self.comfort.lock:
+            await self.comfort.reconcile(dt_util.utcnow(), cancel=True)
+            self.async_write_ha_state()
 
     @property
     def name(self) -> str: return self.heater.name
@@ -86,6 +104,7 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
         mode = self.heater.status.get("mode")
         return {
             "native_mode": mode,
+            **self.comfort.attributes,
             "weekly_program": normalized_program(self.heater.prog),
             "program_temperatures": [
                 self.heater.status.get(k) for k in ("ice_temp", "eco_temp", "comf_temp")
@@ -99,10 +118,21 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs: float) -> None:
         temperature = kwargs.get("temperature")
         if temperature is None: return
-        await self._runtime.client.async_set_target_temperature(self._gateway_id, self._address, temperature, self.heater.unit)
+        async with self.comfort.lock:
+            await self._runtime.client.async_set_target_temperature(
+                self._gateway_id, self._address, temperature, self.heater.unit
+            )
+            await self.comfort.clear()
+            self.async_write_ha_state()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         """Select the heater's verified program or manual control mode."""
+        async with self.comfort.lock:
+            await self._set_mode(hvac_mode)
+            await self.comfort.clear()
+            self.async_write_ha_state()
+
+    async def _set_mode(self, hvac_mode):
         if hvac_mode == HVACMode.AUTO:
             await self._runtime.client.async_set_heater_mode(
                 self._gateway_id, self._address, "auto"
