@@ -224,3 +224,34 @@ totals and counter resets suppress energy totals. Missing prices suppress
 affected costs. Heater hours sum reported heating durations, including
 simultaneous heating. Comfort metrics use periods when the actual target
 matches the configured Comfort level. No calendar data goes into this card.
+
+### Optional heating calendar
+
+Import [the automation blueprint](blueprints/heating_calendar.yaml) through
+**Settings → Automations & scenes → Blueprints → Import blueprint** using the
+GitHub file URL, then create an automation from it. For private installations
+copy the file to `config/blueprints/automation/climastar_avant/` and reload
+automations. Requires 0.5.0 or later, Celsius heaters and a trusted calendar
+supporting `calendar.get_events`. Anyone who can add matching events can
+influence heating, including through accepted invitations.
+
+Pick a calendar and assign each heater to at most one room group. Open
+**Event titles**, **Weekly routine** and **Extra Comfort** to adjust the
+defaults. Edit the same automation later to change calendars or labels.
+Use distinct titles, ignoring case and surrounding spaces. Blank or duplicate
+titles and duplicate heater assignments stop the automation.
+
+- Trip and Away apply the heater's Eco target to every selected room.
+- On workdays, everyone off uses a chosen day's saved living and bedroom
+  program. One person off adds morning bedroom and lunchtime living Comfort.
+- The office follows its normal program if anyone works at home, otherwise
+  it uses Eco on workdays. Home overrides office and leave overrides both.
+  Disable person 2 for a one-person household.
+
+Calendar boundaries, startup and ten-minute checks reconcile active events.
+Ordinary targets expire after 30 minutes unless renewed. Away targets last
+until the event ends, renewed up to 31 days ahead. Allow for calendar sync
+and cloud delays. Before removing a heater, disabling the automation or
+changing calendars during a trip, release any remaining calendar targets
+with the target-only action above. The blueprint disables stored traces to
+limit retention of event details. It never rewrites the weekly program.
