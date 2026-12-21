@@ -242,3 +242,4 @@ if (!customElements.get("climastar-week"))
 
 // Load the optional dashboard card alongside the already registered resource.
 if (typeof window !== "undefined") import("./analytics.js");
+if (typeof window !== "undefined") import("./planner.js");

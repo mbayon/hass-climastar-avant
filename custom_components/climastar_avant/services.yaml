@@ -61,3 +61,28 @@ temporary_target:
       example: "2027-01-01T10:00:00+01:00"
       selector:
         text: {}
+choose_plan:
+  name: Choose heating plan
+  description: Request a temporary exception in the planner automation. Calendar resumes the usual rules.
+  target:
+    entity: {domain: sensor, integration: climastar_avant}
+  fields:
+    choice:
+      required: true
+      selector:
+        select: {options: [calendar, both, first_off, second_off, away, trip]}
+    until:
+      description: Local return time for trips.
+      selector: {datetime: {}}
+refresh_plan:
+  name: Refresh heating plan
+  description: Internal planner blueprint action for normalized heating intervals.
+  target:
+    entity: {domain: sensor, integration: climastar_avant}
+  fields:
+    rules:
+      required: true
+      selector: {object: {}}
+    events:
+      required: true
+      selector: {object: {}}

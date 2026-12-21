@@ -1,0 +1,260 @@
+blueprint:
+  name: Climastar Avant WiFi • Heating planner
+  domain: automation
+  description: >-
+    Use a trusted calendar with calendar.get_events and Avant WiFi 0.6 or later.
+    Choose each Celsius heater once. Leave unused rooms empty. Trip and away
+    events apply Eco everywhere selected. Otherwise workdays use the rules below.
+    Manual holds and boosts take priority. Use one automation per heater.
+  input:
+    planner:
+      name: Climastar heating plan sensor
+      selector:
+        entity: {filter: [{domain: sensor, integration: climastar_avant}]}
+    calendar_entity:
+      name: Heating planner
+      selector:
+        entity: {filter: [{domain: calendar}]}
+    living:
+      name: Living area heaters
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    bedroom:
+      name: Bedroom area heaters
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    office:
+      name: Office area heaters
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    titles:
+      name: Event titles
+      description: Use distinct exact titles. Matching ignores case and surrounding spaces. A day off wins over location. Home wins over office.
+      collapsed: true
+      input:
+        tag_trip:
+          name: Trip
+          default: Heat - Trip
+          selector: {text: {}}
+        tag_away:
+          name: Away
+          default: Heat - Away
+          selector: {text: {}}
+        tag_both:
+          name: Both off
+          default: Heat - Both off
+          selector: {text: {}}
+        tag_first_off:
+          name: Person 1 off
+          default: Heat - Person 1 off
+          selector: {text: {}}
+        tag_first_office:
+          name: Person 1 office
+          default: Heat - Person 1 office
+          selector: {text: {}}
+        tag_first_home:
+          name: Person 1 home
+          default: Heat - Person 1 home
+          selector: {text: {}}
+        tag_second_off:
+          name: Person 2 off
+          default: Heat - Person 2 off
+          selector: {text: {}}
+        tag_second_office:
+          name: Person 2 office
+          default: Heat - Person 2 office
+          selector: {text: {}}
+        tag_second_home:
+          name: Person 2 home
+          default: Heat - Person 2 home
+          selector: {text: {}}
+    routine:
+      name: Weekly routine
+      description: Office heaters follow their schedule when anyone works at home. They use Eco if nobody does. On other days all rooms keep their normal programs unless away.
+      collapsed: true
+      input:
+        two_people:
+          name: Include person 2
+          default: true
+          selector: {boolean: {}}
+        workdays:
+          name: Workdays
+          default: [mon, tue, wed, thu, fri]
+          selector: {select: {multiple: true, options: [mon, tue, wed, thu, fri, sat, sun]}}
+        office_first:
+          name: Person 1 regular office days
+          default: []
+          selector: {select: {multiple: true, options: [mon, tue, wed, thu, fri, sat, sun]}}
+        office_second:
+          name: Person 2 regular office days
+          default: []
+          selector: {select: {multiple: true, options: [mon, tue, wed, thu, fri, sat, sun]}}
+        source_day:
+          name: Program to follow when everyone is off
+          default: sat
+          selector: {select: {options: [mon, tue, wed, thu, fri, sat, sun]}}
+    extended:
+      name: Extra Comfort when one person is off
+      description: Choose same-day intervals in local time. Equal times disable a window. Changes are checked every ten minutes.
+      collapsed: true
+      input:
+        morning_start:
+          name: Bedroom start
+          default: "08:00:00"
+          selector: {time: {}}
+        morning_end:
+          name: Bedroom end
+          default: "10:00:00"
+          selector: {time: {}}
+        lunch_start:
+          name: Living area start
+          default: "11:00:00"
+          selector: {time: {}}
+        lunch_end:
+          name: Living area end
+          default: "14:00:00"
+          selector: {time: {}}
+mode: queued
+max: 5
+max_exceeded: silent
+trace:
+  stored_traces: 0
+variables:
+  planner: !input planner
+  calendar_id: !input calendar_entity
+  living: !input living
+  bedroom: !input bedroom
+  office: !input office
+  labels:
+    trip: !input tag_trip
+    away: !input tag_away
+    both: !input tag_both
+    first_off: !input tag_first_off
+    first_office: !input tag_first_office
+    first_home: !input tag_first_home
+    second_off: !input tag_second_off
+    second_office: !input tag_second_office
+    second_home: !input tag_second_home
+  source_day: !input source_day
+triggers:
+  - trigger: state
+    entity_id: !input planner
+    attribute: override
+  - trigger: homeassistant
+    event: start
+  - trigger: calendar
+    entity_id: !input calendar_entity
+    event: start
+  - trigger: calendar
+    entity_id: !input calendar_entity
+    event: end
+  - trigger: time_pattern
+    minutes: "/10"
+conditions:
+  - condition: template
+    value_template: >-
+      {% set names = labels.values() | map('trim') | map('lower') | list %}
+      {% set heaters = living + bedroom + office %}
+      {{ has_value(calendar_id) and '' not in names and names | unique | list | count == names | count
+         and heaters | unique | list | count == heaters | count and heaters | count > 0 }}
+actions:
+  - action: calendar.get_events
+    target:
+      entity_id: !input calendar_entity
+    data:
+      duration: {days: 8}
+    response_variable: agenda
+  - condition: template
+    value_template: "{{ calendar_id in agenda and 'events' in agenda[calendar_id] }}"
+  - variables:
+      # Dates without an offset are local midnight. The end is exclusive.
+      intervals: >-
+        {% set ns = namespace(tags=[]) %}
+        {% for event in agenda[calendar_id].events %}
+          {% set title = event.summary | default('') | trim | lower %}
+          {% for tag, label in labels.items() if label | trim | lower == title %}
+            {% set start = as_datetime(event.start) %}
+            {% set end = as_datetime(event.end) %}
+            {% if start.tzinfo is none %}{% set start = start.replace(tzinfo=now().tzinfo) %}{% endif %}
+            {% if end.tzinfo is none %}{% set end = end.replace(tzinfo=now().tzinfo) %}{% endif %}
+            {% set ns.tags = ns.tags + [[tag, as_timestamp(start), as_timestamp(end)]] %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.tags }}
+  - action: climastar_avant.refresh_plan
+    target:
+      entity_id: !input planner
+    data:
+      events: "{{ intervals }}"
+      rules:
+        living: !input living
+        bedroom: !input bedroom
+        office: !input office
+        two_people: !input two_people
+        workdays: !input workdays
+        office_first: !input office_first
+        office_second: !input office_second
+        source_day: !input source_day
+        morning_start: !input morning_start
+        morning_end: !input morning_end
+        lunch_start: !input lunch_start
+        lunch_end: !input lunch_end
+  - condition: template
+    value_template: "{{ has_value(planner) and state_attr(planner, 'roles') is mapping }}"
+  - variables:
+      away_end: "{{ state_attr(planner, 'away_end') }}"
+  - repeat:
+      for_each: "{{ living + bedroom + office }}"
+      sequence:
+        - variables:
+            heater: "{{ repeat.item }}"
+            room: "{{ 'living' if heater in living else 'bedroom' if heater in bedroom else 'office' }}"
+            week: "{{ state_attr(heater, 'weekly_program') }}"
+            levels: "{{ state_attr(heater, 'program_temperatures') }}"
+            # -1 means release only a calendar-owned target.
+            profile: >-
+              {% set h = now().hour %}
+              {% set role = state_attr(planner, 'roles')[room] %}
+              {% if role == 'Eco' %}1
+              {% elif role == 'Comfort' %}2
+              {% elif role == source_day and week is mapping %}
+                {% set source = ['sun','mon','tue','wed','thu','fri','sat'].index(source_day) | string %}
+                {{ week[source][h] if source in week else -1 }}
+              {% else %}-1{% endif %}
+            # Keep adaptive start and Auto whenever the normal week already agrees.
+            use_week: >-
+              {{ away_end == 0 and week is mapping and
+                 week.get(((now().weekday() + 1) % 7) | string, [])[now().hour] | int(-2)
+                 == profile | int(-1) }}
+            deadline: >-
+              {% set epoch = as_timestamp(now()) %}
+              {{ ([away_end, epoch + 31*86400] | min if away_end > 0 else epoch + 1800)
+                 | timestamp_utc }}
+        - if:
+            - condition: template
+              value_template: >-
+                {{ has_value(heater) and state_attr(heater, 'program_units') == 'C'
+                   and state_attr(heater, 'boost_until') is none }}
+          then:
+            - choose:
+                - conditions: >-
+                    {{ not use_week and profile | int(-1) in [0,1,2] and levels is sequence and levels | length == 3
+                       and is_number(levels[profile | int]) }}
+                  sequence:
+                    - action: climastar_avant.temporary_target
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ heater }}"
+                      data:
+                        temperature: "{{ levels[profile | int] | float }}"
+                        until: "{{ deadline }}"
+                - conditions: >-
+                    {{ (use_week or profile | int(-1) == -1) and state_attr(heater, 'temporary_target_until') is not none }}
+                  sequence:
+                    - action: climastar_avant.temporary_target
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ heater }}"

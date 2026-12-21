@@ -47,6 +47,8 @@ DESCRIPTIONS = (
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[ClimastarRuntime], async_add_entities: AddEntitiesCallback) -> None:
     runtime = entry.runtime_data
+    from .planner import HeatingPlan
+    async_add_entities([HeatingPlan(entry.entry_id)])
     added: set[tuple[str, int, str]] = set()
     def discover() -> None:
         new = []

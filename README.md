@@ -255,3 +255,42 @@ and cloud delays. Before removing a heater, disabling the automation or
 changing calendars during a trip, release any remaining calendar targets
 with the target-only action above. The blueprint disables stored traces to
 limit retention of event details. It never rewrites the weekly program.
+
+### Heating planner (0.6.0)
+
+The [planner blueprint](blueprints/heating_planner.yaml) replaces the optional
+calendar blueprint for households that want a live plan. Use one planner per
+account. Select the **Climastar heating plan** sensor, a trusted calendar and
+each managed heater once. Disable the previous calendar automation when
+switching. Keep the existing week.js dashboard resource and refresh the browser.
+
+```yaml
+type: custom:climastar-planner
+entity: sensor.climastar_heating_plan
+automation: automation.heating_calendar
+first: Alex
+second: Sam
+names:
+  climate.study: Study
+```
+
+Set `second: false` for one person and disable person 2 in the blueprint.
+An optional `edit` key takes the automation config ID for an admin shortcut.
+The first check runs at startup, at calendar boundaries or within ten minutes.
+The card shows actual temperatures, requested targets and planned reasons.
+It can take a cloud update for them to agree. Each preview row begins at
+midnight or the latest check today. Later entries show timed changes.
+
+Day-off and Away choices last until local midnight. Trip starts now and takes
+a local return time. A new choice replaces the previous dashboard choice.
+Resume calendar removes that choice only. Calendar events still apply, so
+a trip outranks a day off and overlapping individual holidays can combine.
+Manual holds and per-room boosts take priority. No event is written to the
+calendar. Overrides restore on restart. If a calendar, HA or the cloud is
+unavailable, changes or recovery may be delayed. Confirm the room targets
+before leaving. The sensor exposes household plans to users with read access
+and recorder history, excluding event text. Restrict access accordingly.
+
+Automations can call `climastar_avant.choose_plan` targeting the plan sensor
+with `choice` set to `both`, `first_off`, `second_off`, `away`, `trip` (include
+`until`) or `calendar`. The blueprint uses `refresh_plan` internally.
