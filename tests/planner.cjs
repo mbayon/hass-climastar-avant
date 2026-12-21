@@ -11,16 +11,19 @@ const assert = require("node:assert/strict");
       const now = new Date();
       const rooms = {living:["climate.lounge"],bedroom:["climate.bed"],office:["climate.office"]};
       const forecast = ["Mon 21","Tue 22","Wed 23","Thu 24","Fri 25","Sat 26","Sun 27"].map((day,i)=>
-        [day,[[i?"00:00":"13:30",["Workday · Home / Home","One off · Off / Home","Workday · Office / Home","Everyone off","Everyone off","Rest day","Rest day"][i]]]]);
-      forecast[5][1].push(["11:00","Away"],["17:30","Rest day"]);
-      const states = {"automation.calendar":{state:"on"},"sensor.plan":{state:"Workday",
-        attributes:{rooms,roles:{living:"Week",bedroom:"Week",office:"Week"},forecast,
-          people:{first:"Home",second:"Home"},updated:now.toISOString()}}};
+        [day,[[i?"00:00":"13:30",["Holiday at home · Holiday / Holiday","Working + holiday · Holiday / Working","Working at home · Away / Working","Holiday at home","Holiday at home","Working at home","Working at home"][i]]]]);
+      forecast[5][1].push(["11:00","Away"],["17:30","Working at home"]);
+      const states = {"automation.calendar":{state:"on"},"sensor.plan":{state:"Holiday at home",
+        attributes:{rooms,weekday:1,hour:17,roles:{living:"sat",bedroom:"sat",office:"Away"},forecast,
+          people:{first:"Holiday",second:"Holiday"},updated:now.toISOString()}}};
       Object.values(rooms).flat().forEach((id,i)=>states[id]={state:"auto",attributes:{
         friendly_name:["Living room","Bedroom","Office"][i],current_temperature:[18.5,18,19.5][i],
-        temperature:[17,17,21][i],hvac_action:i===2?"heating":"idle"}});
+        temperature:[17,17,17][i],true_radiant_active:i===0,hvac_action:i===0?"heating":"idle"}});
       const card = document.createElement("climastar-planner");
-      card.setConfig({entity:"sensor.plan",automation:"automation.calendar",first:"Alex",second:"Sam",edit:"calendar"});
+      card.setConfig({entity:"sensor.plan",automation:"automation.calendar",first:"Person 1",second:"Person 2",edit:"calendar"});
+      states["climate.bed"].state="heat";
+      Object.assign(states["climate.bed"].attributes,{pause_until:new Date(Date.now()+3600000).toISOString(),
+        pause_target:5,temperature:5});
       document.body.append(card);
       window.calls=[];
       card.hass={config:{time_zone:"Europe/Madrid"},states,user:{is_admin:true},callService:async(...args)=>calls.push(args)};
@@ -32,7 +35,7 @@ const assert = require("node:assert/strict");
     }
     const calls = await p.evaluate(async()=>{
       const root=document.querySelector("climastar-planner").shadowRoot;
-      for(const key of ["both","first_off","second_off","away","calendar"]) {
+      for(const key of ["both","first_off","second_off","first_away","second_away","calendar"]) {
         root.querySelector('[data-choice="'+key+'"]').click();
         await Promise.resolve();
       }
@@ -40,14 +43,20 @@ const assert = require("node:assert/strict");
       const input=root.querySelector("input");
       input.value="2030-01-01T14:00";
       input.dispatchEvent(new Event("input",{bubbles:true}));
-      root.querySelector("[data-choice=trip]").click();
+      root.querySelector("[data-choice=away]").click();
       await Promise.resolve();
       root.querySelector("[data-boost]").click();
+      await Promise.resolve();
+      root.querySelector("[data-pause]").click();
+      await Promise.resolve();
+      root.querySelector("[data-resume]").click();
       return window.calls;
     });
-    assert.deepEqual(calls.slice(0,6).map(c=>c[2].choice),["both","first_off","second_off","away","calendar","trip"]);
-    assert.equal(calls[5][2].until,"2030-01-01 14:00:00");
-    assert.deepEqual(calls[6],["climastar_avant","boost",{minutes:60},{entity_id:"climate.lounge"}]);
+    assert.deepEqual(calls.slice(0,7).map(c=>c[2].choice),["both","first_off","second_off","first_away","second_away","calendar","away"]);
+    assert.equal(calls[6][2].until,"2030-01-01 14:00:00");
+    assert.deepEqual(calls[7],["climastar_avant","boost",{minutes:60},{entity_id:"climate.lounge"}]);
+    assert.deepEqual(calls[8],["climastar_avant","pause_heating",{minutes:60},{entity_id:"climate.lounge"}]);
+    assert.deepEqual(calls[9],["climastar_avant","resume_heating",{},{entity_id:"climate.bed"}]);
     console.log("Planner layouts, choices, trip time and boost passed");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

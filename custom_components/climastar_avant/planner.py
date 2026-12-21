@@ -9,7 +9,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
 DAYS = "mon tue wed thu fri sat sun".split()
-CHOICES = ["calendar", "both", "first_off", "second_off", "away", "trip"]
+CHOICES = ["calendar", "both", "first_off", "second_off", "first_away", "second_away", "away", "trip"]
 
 
 def decision(now, rules, events, override):
@@ -20,6 +20,9 @@ def decision(now, rules, events, override):
     if override and now.timestamp() < override["end"]:
         choice = override["choice"]
         tags[choice] = max(tags.get(choice, 0), override["end"])
+    if "workdays" not in rules:
+        return household(now, rules, tags)
+    # Keep installed 0.6 blueprints working until their inputs are migrated.
     away = max(tags.get("away", 0), tags.get("trip", 0))
     day = DAYS[now.weekday()]
     work = day in rules["workdays"]
@@ -59,6 +62,42 @@ def decision(now, rules, events, override):
     return dict(name=name, people=people, roles=roles, away_end=away)
 
 
+def household(now, rules, tags):
+    """Choose one of four profiles from people actually at home."""
+    keys = ["first", "second"] if rules["two_people"] else ["first"]
+    everyone = max(tags.get("away", 0), tags.get("trip", 0))
+    people = {}
+    ends = []
+    for key in keys:
+        end = max(everyone, tags.get(key + "_away", 0))
+        if end:
+            people[key] = "Away"
+            ends.append(end)
+        elif "both" in tags or key + "_off" in tags:
+            people[key] = "Holiday"
+        else:
+            people[key] = "Working"
+    roles = dict.fromkeys(("living", "bedroom", "office", "other"), "Week")
+    home = set(people.values()) - {"Away"}
+    if not home:
+        name = "Everyone away"
+        roles = dict.fromkeys(roles, "Away")
+    elif home == {"Holiday"}:
+        name = "Holiday at home"
+        roles["living"] = roles["bedroom"] = rules["source_day"]
+        roles["office"] = "Away"
+    elif home == {"Working"}:
+        name = "Working at home"
+    else:
+        name = "Working + holiday"
+        for room, window in [("living", "lunch"), ("bedroom", "morning")]:
+            if (time.fromisoformat(rules[window + "_start"]) <= now.time()
+                    < time.fromisoformat(rules[window + "_end"])):
+                roles[room] = "Comfort"
+    return dict(name=name, people=people, roles=roles, weekday=(now.weekday()+1)%7,
+                away_end=min(ends) if not home else 0)
+
+
 def forecast(now, rules, events, override):
     """Include timed transitions, even for an absence shorter than an hour."""
     result = []
@@ -76,7 +115,7 @@ def forecast(now, rules, events, override):
                 at = datetime.fromtimestamp(stamp, now.tzinfo)
                 plan = decision(at, rules, events, override)
                 label = plan["name"]
-                if label in ("One off", "Workday"):
+                if "workdays" not in rules or label in ("One off", "Workday"):
                     label += " · " + " / ".join(plan["people"].values())
                 if label != previous:
                     changes.append([at.strftime("%H:%M"), label])
@@ -134,7 +173,7 @@ class HeatingPlan(SensorEntity, RestoreEntity):
         if choice == "calendar":
             self._set(None)
             return
-        if choice == "trip":
+        if choice == "trip" or (choice == "away" and until):
             if not until:
                 raise HomeAssistantError("Choose a local return date and time")
             end = dt_util.as_local(until) if until.tzinfo else until.replace(tzinfo=now.tzinfo)
@@ -143,6 +182,10 @@ class HeatingPlan(SensorEntity, RestoreEntity):
         if not now.timestamp() < end.timestamp() <= (now + timedelta(days=365)).timestamp():
             raise HomeAssistantError("Choose a future return within one year")
         self._set({"choice": choice, "end": end.timestamp()})
+
+    async def async_refresh_modes(self, rules, events):
+        """Separate service so deployments can verify blueprint compatibility."""
+        await self.async_refresh_plan(rules, events)
 
     async def async_refresh_plan(self, rules, events):
         now = dt_util.now()

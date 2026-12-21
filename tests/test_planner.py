@@ -94,3 +94,70 @@ async def test_script(tmp_path):
     hass.states.async_set("climate.test", "heat", dict(program_units="C", temporary_target_until="later"))
     await script.async_run(dict(cfg["variables"]), Context())
     assert "temperature" not in calls[-1]
+
+
+def test_calendar_only_profiles():
+    rules = {k: v for k, v in RULES.items() if k not in ("workdays", "office_first", "office_second")}
+    def plan(*tags):
+        return decision(NOW, rules, [(t, 0, 3e9) for t in tags], None)
+    assert plan()["people"] == {"first": "Working", "second": "Working"}
+    assert plan("first_away")["roles"]["office"] == "Week"
+    assert plan("first_away", "second_off")["roles"]["living"] == "sat"
+    assert plan("first_off")["roles"]["bedroom"] == "Comfort"
+    assert plan("first_off", "second_off") == plan("both")
+    assert plan("first_away", "second_away") == plan("away")
+    assert plan("first_away", "first_off")["people"]["first"] == "Away"
+    assert plan("both", "away")["name"] == "Everyone away"
+    start = NOW.timestamp()
+    assert decision(NOW, rules, [("first_away", 0, start+150),
+        ("second_away", 0, start+90)], None)["away_end"] == start+90
+
+
+async def test_aliases_and_frost(tmp_path):
+    from homeassistant.helpers.template import Template
+    hass = HomeAssistant(str(tmp_path))
+    loader.async_setup(hass)
+    await hass.config.async_set_time_zone("Europe/Madrid")
+    path = Path(__file__).parents[1] / "blueprints/heating_modes.yaml"
+    bp = Blueprint(parse_yaml(path.read_text()), expected_domain="automation", schema=BLUEPRINT_SCHEMA)
+    values = dict(calendar_entity="calendar.test", planner="sensor.plan", living=["climate.test"],
+                  other=["climate.gym"], tag_first_away=["Work trip", "Office day"],
+                  tag_second_away=["Visiting"], tag_both=[])
+    inputs = BlueprintInputs(bp, {"use_blueprint": {"input": values}})
+    inputs.validate()
+    cfg = inputs.async_substitute()
+    hass.states.async_set("calendar.test", "on")
+    valid = Template(cfg["conditions"][0]["value_template"], hass)
+    assert valid.async_render(cfg["variables"])
+    duplicate = dict(cfg["variables"]["labels"], both=["  OFFICE DAY "])
+    assert not valid.async_render(dict(cfg["variables"], labels=duplicate))
+    await async_validate_config_item(hass, "planner", cfg)
+    sensor = HeatingPlan("test")
+    sensor.hass = hass
+    sensor.entity_id = "sensor.plan"
+    sensor.async_write_ha_state = lambda: hass.states.async_set(
+        sensor.entity_id, sensor.native_value, sensor.extra_state_attributes)
+    events = [dict(summary=s, start="2020-01-01", end="2099-01-01")
+              for s in [" office DAY ", "Visiting", "Work trip later"]]
+    calls = []
+
+    async def calendar(call):
+        return {"calendar.test": {"events": events}}
+
+    async def refresh(call):
+        assert len(call.data["events"]) == 2
+        await sensor.async_refresh_modes(call.data["rules"], call.data["events"])
+
+    async def command(call):
+        calls.append(call.data["temperature"])
+
+    hass.services.async_register("calendar", "get_events", calendar, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("climastar_avant", "refresh_modes", refresh)
+    hass.services.async_register("climastar_avant", "temporary_target", command)
+    for heater, level in [("climate.test", 2), ("climate.gym", 0)]:
+        hass.states.async_set(heater, "auto", dict(program_units="C",
+            weekly_program={str(d): [level]*24 for d in range(7)}, program_temperatures=[5, 17, 22]))
+    script = Script(hass, PLATFORM_SCHEMA(cfg)["actions"], "test", "automation")
+    await script.async_run(dict(cfg["variables"]), Context())
+    assert calls == [17, 5]
+    assert sensor.native_value == "Everyone away"

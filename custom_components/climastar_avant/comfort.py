@@ -1,4 +1,4 @@
-"""Temporary ownership of a manual Comfort target and recovery measurements."""
+"""Temporary ownership of a manual temperature target and recovery measurements."""
 
 import asyncio
 import hashlib
@@ -45,7 +45,10 @@ class Comfort:
     def attributes(self):
         values = {}
         if self.pending:
-            if self.pending.get("scheduled"):
+            if self.pending.get("paused"):
+                values["pause_until"] = self.pending["until"]
+                values["pause_target"] = self.pending["target"]
+            elif self.pending.get("scheduled"):
                 values["temporary_target_until"] = self.pending["until"]
                 values["temporary_target"] = self.pending["target"]
             else:
@@ -90,6 +93,29 @@ class Comfort:
                     or minutes not in (30, 60, 120)):
                 raise HomeAssistantError("Boost needs Auto, a closed window and a valid Comfort target")
             await self._hold(target, dt_util.utcnow() + timedelta(minutes=minutes), False)
+
+    async def pause(self, minutes):
+        """Hold Frost in this room, including during adaptive preheating."""
+        async with self.lock:
+            entity = self.entity
+            heater = entity.heater
+            try:
+                frost = float(heater.status["ice_temp"])
+            except (KeyError, ValueError, TypeError) as err:
+                raise HomeAssistantError("Frost temperature unavailable") from err
+            if (not entity.available or heater.unit != "C" or heater.status.get("locked")
+                    or heater.status.get("window_open") or minutes not in (30, 60, 120)
+                    or not 5 <= frost <= min(10, entity.max_temp)
+                    or not (frost * 2).is_integer() or heater.target_temperature is None
+                    or frost > heater.target_temperature):
+                raise HomeAssistantError("Pause needs a valid Frost setting and an unlocked heater with a closed window")
+            if self.pending:
+                if (self.pending.get("paused") or heater.status.get("mode") != "manual"
+                        or heater.target_temperature != self.pending["target"]):
+                    raise HomeAssistantError("Check the existing hold before pausing")
+            elif heater.status.get("mode") != "auto":
+                raise HomeAssistantError("Select Auto before pausing")
+            await self._hold(frost, dt_util.utcnow() + timedelta(minutes=minutes), False, paused=True)
 
     def owns_target(self):
         heater = self.entity.heater
@@ -137,12 +163,14 @@ class Comfort:
         self.pending = record
         self.entity.async_write_ha_state()
 
-    async def _hold(self, target, until, scheduled):
+    async def _hold(self, target, until, scheduled, *, paused=False):
         # A request can time out after reaching the device. Arm recovery first.
         now = dt_util.utcnow()
         previous = self.pending
         record = {"target": target, "until": until.isoformat(), "scheduled": scheduled,
                   "confirm_by": (now + timedelta(seconds=60)).isoformat()}
+        if paused:
+            record["paused"] = True
         if previous:
             record["prior"] = {k: v for k, v in previous.items() if k != "prior"}
         await self._save(record)
@@ -180,7 +208,8 @@ class Comfort:
             # Someone changed the setting. Do not undo their choice.
             await self.clear()
             return
-        if cancel or heater.status.get("window_open") or now >= datetime.fromisoformat(record["until"]):
+        if (cancel or (heater.status.get("window_open") and not record.get("paused"))
+                or now >= datetime.fromisoformat(record["until"])):
             if now < datetime.fromisoformat(record["until"]):
                 self.pending = {**record, "until": now.isoformat()}
                 await self.store.async_save(self.pending)
@@ -198,6 +227,6 @@ class Comfort:
             try:
                 await self.reconcile(now)
             except (ClimastarError, TimeoutError):
-                _LOGGER.warning("Unable to end Comfort boost, retrying in 30 seconds")
+                _LOGGER.warning("Unable to end temporary temperature hold, retrying in 30 seconds")
             if before != self.attributes:
                 self.entity.async_write_ha_state()

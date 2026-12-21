@@ -20,7 +20,7 @@ function refresh(mode, attrs = {}) {
 const buttons = () => [...card.shadowRoot.querySelectorAll("#comfort button")];
 (async () => {
   refresh("auto");
-  assert.deepEqual(buttons().map(b => b.textContent), ["30 min", "60 min", "120 min"]);
+  assert.deepEqual(buttons().map(b => b.textContent), ["30 min", "60 min", "120 min", "30 min", "60 min", "120 min"]);
   card.shadowRoot.querySelectorAll("#tools button")[2].click();
   card.shadowRoot.querySelector(".grid button").click();
   buttons()[1].click();
@@ -34,6 +34,16 @@ const buttons = () => [...card.shadowRoot.querySelectorAll("#comfort button")];
   buttons()[0].click();
   await Promise.resolve();
   assert.deepEqual(calls[1], ["climastar_avant", "cancel_boost", {entity_id:"climate.room"}]);
+  refresh("auto");
+  buttons()[5].click();
+  await Promise.resolve();
+  assert.deepEqual(calls[2], ["climastar_avant", "pause_heating", {entity_id:"climate.room", minutes:120}]);
+  refresh("manual", {pause_until:new Date().toISOString(), pause_target:5});
+  assert.equal(buttons()[0].textContent,"Resume heating");
+  buttons()[0].click();
+  await Promise.resolve();
+  assert.deepEqual(calls[3], ["climastar_avant", "resume_heating", {entity_id:"climate.room"}]);
+  assert.equal(card.dirty,true);
   refresh("manual");
   assert.ok(buttons().every(b => b.disabled));
   console.log("Timed controls, recovery, cancellation and draft preservation passed");

@@ -70,9 +70,9 @@ choose_plan:
     choice:
       required: true
       selector:
-        select: {options: [calendar, both, first_off, second_off, away, trip]}
+        select: {options: [calendar, both, first_off, second_off, first_away, second_away, away, trip]}
     until:
-      description: Local return time for trips.
+      description: Optional local return time for Away. Defaults to midnight.
       selector: {datetime: {}}
 refresh_plan:
   name: Refresh heating plan
@@ -86,3 +86,40 @@ refresh_plan:
     events:
       required: true
       selector: {object: {}}
+
+refresh_modes:
+  name: Refresh calendar heating modes
+  description: Internal planner blueprint action for normalized heating intervals.
+  target:
+    entity: {domain: sensor, integration: climastar_avant}
+  fields:
+    rules:
+      required: true
+      selector: {object: {}}
+    events:
+      required: true
+      selector: {object: {}}
+pause_heating:
+  name: Pause heating
+  description: Hold the heater at its configured Frost temperature and resume Auto when the timer expires. Requires Home Assistant and cloud connectivity to end.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant
+  fields:
+    minutes:
+      name: Duration
+      required: true
+      selector:
+        select:
+          options:
+            - {value: "30", label: "30 minutes"}
+            - {value: "60", label: "60 minutes"}
+            - {value: "120", label: "120 minutes"}
+resume_heating:
+  name: Resume heating
+  description: Resume Auto if the heater is still following this pause.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant

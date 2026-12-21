@@ -155,6 +155,25 @@ upgrading. Keep the per-heater checkpoints with the corresponding history.
 A downgrade to the old conversion can look like a meter reset. If a rollback
 is necessary, avoid publishing old-scale readings into the corrected series.
 
+### Pause heating (0.7.0)
+
+On the planner choose a duration and press **Pause** next to one room.
+On the weekly card select 30, 60 or 120 minutes under **Pause heating**.
+The heater holds its configured Frost temperature, so it can still heat
+if the room becomes very cold. The other rooms and saved program stay
+unchanged. Pause can replace a confirmed Boost or calendar target. It
+requires Auto otherwise, an unlocked Celsius heater and a closed window.
+
+Press **Resume heating** to return to Auto early. A replaced Boost ends.
+Calendar rules apply again on their next check, normally within ten minutes.
+Home Assistant persists the deadline across restarts. A disconnected heater
+can remain at Frost until HA and the cloud reconnect. Resume before disabling
+the integration. A different manual target takes priority.
+
+Automations can call `climastar_avant.pause_heating` with a climate target
+and `minutes`, then `climastar_avant.resume_heating` with the same target.
+The climate attributes `pause_until` and `pause_target` show an active hold.
+
 ### Temporary Comfort and recovery
 
 The weekly card offers 30, 60 and 120 minute holds for Celsius heaters in
@@ -256,10 +275,12 @@ changing calendars during a trip, release any remaining calendar targets
 with the target-only action above. The blueprint disables stored traces to
 limit retention of event details. It never rewrites the weekly program.
 
-### Heating planner (0.6.0)
+### Heating planner (0.7.0)
 
-The [planner blueprint](blueprints/heating_planner.yaml) replaces the optional
-calendar blueprint for households that want a live plan. Use one planner per
+Use the [calendar modes blueprint](blueprints/heating_modes.yaml) for a live plan.
+Installed 0.6 blueprints retain their old rules until you switch. Keep a copy
+of your settings, import the new blueprint and move your calendar and heaters
+to it. Recheck the automation ID in the card after switching. Use one planner per
 account. Select the **Climastar heating plan** sensor, a trusted calendar and
 each managed heater once. Disable the previous calendar automation when
 switching. Keep the existing week.js dashboard resource and refresh the browser.
@@ -268,8 +289,8 @@ switching. Keep the existing week.js dashboard resource and refresh the browser.
 type: custom:climastar-planner
 entity: sensor.climastar_heating_plan
 automation: automation.heating_calendar
-first: Alex
-second: Sam
+first: Person 1
+second: Person 2
 names:
   climate.study: Study
 ```
@@ -281,16 +302,35 @@ The card shows actual temperatures, requested targets and planned reasons.
 It can take a cloud update for them to agree. Each preview row begins at
 midnight or the latest check today. Later entries show timed changes.
 
-Day-off and Away choices last until local midnight. Trip starts now and takes
-a local return time. A new choice replaces the previous dashboard choice.
-Resume calendar removes that choice only. Calendar events still apply, so
-a trip outranks a day off and overlapping individual holidays can combine.
-Manual holds and per-room boosts take priority. No event is written to the
-calendar. Overrides restore on restart. If a calendar, HA or the cloud is
-unavailable, changes or recovery may be delayed. Confirm the room targets
-before leaving. The sensor exposes household plans to users with read access
-and recorder history, excluding event text. Restrict access accordingly.
+#### Calendar phrases
 
-Automations can call `climastar_avant.choose_plan` targeting the plan sensor
-with `choice` set to `both`, `first_off`, `second_off`, `away`, `trip` (include
-`until`) or `calendar`. The blueprint uses `refresh_plan` internally.
+In the automation editor, add exact titles to six lists. Press Enter after each
+phrase. Matching ignores case and surrounding spaces. Leave unused lists empty.
+Blank or repeated entries stop processing. Use a recurring calendar event for
+regular days away. A person without an event is working at home by default.
+Away wins over a holiday at home. No explicit Home event is needed.
+
+| Who is home | Heating |
+| --- | --- |
+| Only workers | Normal weekly programs, including weekends |
+| Only people on holiday | Selected holiday weekday for living areas and bedrooms. The office uses the Away rule |
+| A worker and a person on holiday | Normal programs plus configured bedroom and living area Comfort windows |
+| Nobody | Each heater follows its own week with Comfort replaced by Eco. Frost stays Frost |
+
+The Away rule can target 5 °C during Frost hours. There is no Eco minimum.
+Additional heaters participate only when everyone is away. Manual holds and
+boosts win. No weekly schedules are rewritten. The plan is checked every
+ten minutes with renewable 30-minute holds, subject to calendar sync and HA
+and cloud availability. The card identifies True Radiant preheating, which
+may start before the displayed target rises.
+
+Choose Everyone away and optionally enter a local return time. All other
+choices expire at midnight. A new dashboard choice replaces the last one.
+Resume calendar clears the dashboard choice only. Active calendar events
+still apply. Overrides restore on restart. The planner stores no event text
+in the sensor but does expose occupancy patterns to sensor readers and history.
+
+The existing `climastar_avant.choose_plan` service accepts `calendar`, `both`
+(everyone on holiday), `first_off` or `second_off` (holiday at home),
+`first_away`, `second_away`, or `away` with optional `until`. Legacy `trip`
+with `until` remains supported. The new blueprint calls `refresh_modes`.
