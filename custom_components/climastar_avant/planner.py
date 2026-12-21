@@ -8,6 +8,10 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
 
+WORKING = "Home working"
+HOLIDAYS = "Home holidays"
+AWAY = "Away"
+
 DAYS = "mon tue wed thu fri sat sun".split()
 CHOICES = ["calendar", "both", "first_off", "second_off", "first_away", "second_away", "away", "trip"]
 
@@ -29,15 +33,15 @@ def decision(now, rules, events, override):
     people = {}
     for key in ["first", "second"] if rules["two_people"] else ["first"]:
         if away:
-            status = "Away"
+            status = AWAY
         elif not work or "both" in tags or key + "_off" in tags:
-            status = "Off"
+            status = HOLIDAYS
         elif key + "_home" in tags:
-            status = "Home"
+            status = WORKING
         elif day in rules["office_" + key] or key + "_office" in tags:
-            status = "Office"
+            status = AWAY
         else:
-            status = "Home"
+            status = WORKING
         people[key] = status
     roles = dict.fromkeys(("living", "bedroom", "office"), "Week")
     if away:
@@ -46,15 +50,15 @@ def decision(now, rules, events, override):
     elif not work:
         name = "Rest day"
     else:
-        off = list(people.values()).count("Off")
+        holidays = list(people.values()).count(HOLIDAYS)
         name = "Workday"
-        if "Home" not in people.values():
+        if WORKING not in people.values():
             roles["office"] = "Eco"
-        if off == len(people):
-            name = "Everyone off"
+        if holidays == len(people):
+            name = HOLIDAYS
             roles["living"] = roles["bedroom"] = rules["source_day"]
-        elif off:
-            name = "One off"
+        elif holidays:
+            name = "One on holiday"
             for room, window in [("living", "lunch"), ("bedroom", "morning")]:
                 if (time.fromisoformat(rules[window + "_start"]) <= now.time()
                         < time.fromisoformat(rules[window + "_end"])):
@@ -71,25 +75,25 @@ def household(now, rules, tags):
     for key in keys:
         end = max(everyone, tags.get(key + "_away", 0))
         if end:
-            people[key] = "Away"
+            people[key] = AWAY
             ends.append(end)
         elif "both" in tags or key + "_off" in tags:
-            people[key] = "Holiday"
+            people[key] = HOLIDAYS
         else:
-            people[key] = "Working"
+            people[key] = WORKING
     roles = dict.fromkeys(("living", "bedroom", "office", "other"), "Week")
-    home = set(people.values()) - {"Away"}
+    home = set(people.values()) - {AWAY}
     if not home:
         name = "Everyone away"
         roles = dict.fromkeys(roles, "Away")
-    elif home == {"Holiday"}:
-        name = "Holiday at home"
+    elif home == {HOLIDAYS}:
+        name = HOLIDAYS
         roles["living"] = roles["bedroom"] = rules["source_day"]
         roles["office"] = "Away"
-    elif home == {"Working"}:
-        name = "Working at home"
+    elif home == {WORKING}:
+        name = WORKING
     else:
-        name = "Working + holiday"
+        name = "Home working + home holidays"
         for room, window in [("living", "lunch"), ("bedroom", "morning")]:
             if (time.fromisoformat(rules[window + "_start"]) <= now.time()
                     < time.fromisoformat(rules[window + "_end"])):
@@ -115,8 +119,8 @@ def forecast(now, rules, events, override):
                 at = datetime.fromtimestamp(stamp, now.tzinfo)
                 plan = decision(at, rules, events, override)
                 label = plan["name"]
-                if "workdays" not in rules or label in ("One off", "Workday"):
-                    label += " · " + " / ".join(plan["people"].values())
+                if len(set(plan["people"].values())) > 1:
+                    label = " / ".join(plan["people"].values())
                 if label != previous:
                     changes.append([at.strftime("%H:%M"), label])
                     previous = label

@@ -11,11 +11,11 @@ const assert = require("node:assert/strict");
       const now = new Date();
       const rooms = {living:["climate.lounge"],bedroom:["climate.bed"],office:["climate.office"]};
       const forecast = ["Mon 21","Tue 22","Wed 23","Thu 24","Fri 25","Sat 26","Sun 27"].map((day,i)=>
-        [day,[[i?"00:00":"13:30",["Holiday at home · Holiday / Holiday","Working + holiday · Holiday / Working","Working at home · Away / Working","Holiday at home","Holiday at home","Working at home","Working at home"][i]]]]);
+        [day,[[i?"00:00":"13:30",["Everyone off","Working + holiday · Holiday / Working","Working at home · Away / Working","Holiday at home","Holiday at home","Working at home","Working at home"][i]]]]);
       forecast[5][1].push(["11:00","Away"],["17:30","Working at home"]);
-      const states = {"automation.calendar":{state:"on"},"sensor.plan":{state:"Holiday at home",
+      const states = {"automation.calendar":{state:"on"},"sensor.plan":{state:"Everyone off",
         attributes:{rooms,weekday:1,hour:17,roles:{living:"sat",bedroom:"sat",office:"Away"},forecast,
-          people:{first:"Holiday",second:"Holiday"},updated:now.toISOString()}}};
+          people:{first:"Off",second:"Off"},updated:now.toISOString()}}};
       Object.values(rooms).flat().forEach((id,i)=>states[id]={state:"auto",attributes:{
         friendly_name:["Living room","Bedroom","Office"][i],current_temperature:[18.5,18,19.5][i],
         temperature:[17,17,17][i],true_radiant_active:i===0,hvac_action:i===0?"heating":"idle"}});
@@ -28,6 +28,10 @@ const assert = require("node:assert/strict");
       window.calls=[];
       card.hass={config:{time_zone:"Europe/Madrid"},states,user:{is_admin:true},callService:async(...args)=>calls.push(args)};
     });
+    const visible = await p.evaluate(()=>document.querySelector("climastar-planner").shadowRoot.querySelector("article").innerText);
+    assert.doesNotMatch(visible, /\boff\b/i);
+    assert.match(visible, /Person 1\s+Home holidays/);
+    assert.match(visible, /Home working/);
     for (const [width,name] of [[1080,"desktop"],[390,"phone"]]) {
       await p.setViewport({width,height:820});
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

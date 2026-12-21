@@ -1,7 +1,17 @@
 const esc = value => String(value ?? "—").replace(/[&<>"']/g, c =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
-const choices = {both:"Everyone on holiday", first_off:"Person 1 holiday", second_off:"Person 2 holiday",
-  first_away:"Person 1 away", second_away:"Person 2 away", away:"Everyone away", calendar:"Resume calendar"};
+const choices = {both:"Home holidays · Everyone", first_off:"Person 1 · Home holidays", second_off:"Person 2 · Home holidays",
+  first_away:"Person 1 · Away", second_away:"Person 2 · Away", away:"Everyone away", calendar:"Resume calendar"};
+// A blueprint reload can briefly leave the previous sensor snapshot visible.
+const personLabel = value => ({Off:"Home holidays", Holiday:"Home holidays",
+  Home:"Home working", Working:"Home working", Office:"Away"})[value] || value;
+function planLabel(value) {
+  const [name, people] = String(value).split(" · ");
+  if (people) return people.split(" / ").map(personLabel).join(" / ");
+  return ({"Everyone off":"Home holidays","One off":"One on holiday",
+    "Holiday at home":"Home holidays","Working at home":"Home working",
+    "Working + holiday":"Home working + home holidays"})[name] || name;
+}
 const temp = n => Number.isFinite(n) ? n + "°" : "—";
 
 class ClimastarPlanner extends HTMLElement {
@@ -66,16 +76,16 @@ class ClimastarPlanner extends HTMLElement {
       x.pause_until ? "Paused at " + temp(x.pause_target) + " until " +
         new Date(x.pause_until).toLocaleTimeString([], {timeZone:this.h.config.time_zone,hour:"2-digit",minute:"2-digit"}) :
       x.boost_until ? "Comfort boost" :
-      s.state === "off" ? "Off" : x.native_mode === "manual" && !x.temporary_target_until ? "Manual hold" :
+      s.state === "off" ? "Heater disabled" : x.native_mode === "manual" && !x.temporary_target_until ? "Manual hold" :
       stale ? "Plan unconfirmed" : role === "Week" ?
-      (a.rooms.office.includes(id) && Object.values(a.people).some(v => ["Working","Home"].includes(v))
+      (a.rooms.office.includes(id) && Object.values(a.people).some(v => personLabel(v) === "Home working")
         ? "Working at home · Weekly schedule" : "Weekly schedule") :
       role === "Away" ? (a.away_end ? "Away" : "Office unused") +
         (x.weekly_program?.[a.weekday]?.[a.hour] === 0 ? " · Frost" : " · Eco") :
       role === "Eco" ? (a.away_end ? "Away · Eco" : "Nobody working here · Eco") :
       role === "Comfort" ? "Holiday · Extra Comfort" : role.toUpperCase()+" schedule";
     const heat = x.hvac_action === "heating";
-    let action = heat ? "● Heating" : esc(x.hvac_action || s?.state);
+    let action = heat ? "● Heating" : esc((x.hvac_action || s?.state) === "off" ? "Inactive" : x.hvac_action || s?.state);
     if (x.true_radiant_active && !unavailable) {
       action = "True Radiant · Preheating";
       const clock = new Intl.DateTimeFormat("en-US", {timeZone:this.h.config.time_zone,
@@ -112,7 +122,7 @@ class ClimastarPlanner extends HTMLElement {
       this.h.states[this.cfg.automation]?.state !== "on";
     const stale = disabled || !a.updated || Date.now()-Date.parse(a.updated)>900000 || a.pending;
     const people = Object.entries(a.people || {}).map(([key,v]) =>
-      esc(this.cfg[key] || (key==="first"?"Person 1":"Person 2"))+" · "+esc(v)).join(" &nbsp; / &nbsp; ");
+      `<div><small>${esc(this.cfg[key] || (key==="first"?"Person 1":"Person 2"))}</small>${esc(personLabel(v))}</div>`).join("");
     const buttons = Object.keys(choices).filter(k =>
       (!k.includes("_") || (this.cfg.second!==false && a.people?.second)) &&
       (!k.endsWith("_away") || a.weekday !== undefined));
@@ -123,6 +133,9 @@ class ClimastarPlanner extends HTMLElement {
       article{max-width:980px;margin:auto;padding:16px}
       header,section{background:var(--ha-card-background,var(--card-background-color));border-radius:18px;padding:20px;margin-bottom:14px}
       header{background:linear-gradient(115deg,#113c42,#22695f);color:#fff}
+      .people{display:grid;grid-template-columns:repeat(2,1fr);margin:10px 0;gap:8px}
+      .choices{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:12px 0}
+      .choices button:first-child,.choices button:last-child,.choices button[data-open]{grid-column:1/-1}
       h1{font-size:30px;margin:6px 0;font-weight:600} h2{font-size:18px;margin:0}
       small{display:block;color:var(--secondary-text-color);font-size:13px}header small{color:#cef2e5}
       .bar,.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -132,21 +145,21 @@ class ClimastarPlanner extends HTMLElement {
       .room{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:center;padding:15px 0;border-bottom:1px solid #8883}
       .controls{display:flex;gap:6px;justify-content:flex-end}.room div{overflow-wrap:anywhere}.hot{color:#e68632} .day{display:grid;grid-template-columns:80px 1fr;gap:8px;padding:10px 0;border-bottom:1px solid #8883}
       .day span{font-variant-numeric:tabular-nums}.day:last-child{border:0}
-      @media(max-width:520px){article{padding:6px}section,header{padding:14px}.room{gap:7px;font-size:14px;grid-template-columns:1fr auto}.controls{grid-column:1/-1}.controls button{flex:1}button{padding:5px 9px}.day{grid-template-columns:58px 1fr}}
+      @media(max-width:520px){article{padding:6px}section,header{padding:14px}.choices button{font-size:13px}.room{gap:7px;font-size:14px;grid-template-columns:1fr auto}.controls{grid-column:1/-1}.controls button{flex:1}button{padding:5px 9px}.day{grid-template-columns:58px 1fr}}
     </style><article><header><div class="bar"><small>HEATING PLANNER</small>
     ${this.cfg.edit && this.h.user?.is_admin ? '<a href="/config/automation/edit/'+encodeURIComponent(this.cfg.edit)+'">Edit rules</a>':""}</div>
-    <h1>${disabled?"Planner unavailable":a.pending?"Updating…":stale?"Check calendar":esc(s.state)}</h1>
-    ${people}<small>${a.updated?"Last check "+format(a.updated):"Waiting for the first calendar check"}
+    <h1>${disabled?"Planner unavailable":a.pending?"Updating…":stale?"Check calendar":esc(planLabel(s.state))}</h1>
+    <div class="people">${people}</div><small>${a.updated?"Last check "+format(a.updated):"Waiting for the first calendar check"}
     ${a.override?" · "+esc(this.labels[a.override.choice])+" until "+format(a.override.end*1000):" · Calendar"}</small></header>
-    <section><h2>Change today's plan</h2><div class="row">${buttons.map(k=>
+    <section><h2>Change today's plan</h2><div class="choices">${buttons.map(k=>
       `<button data-${k==="away"?"open":"choice"}="${k}" class="${a.override?.choice===k?"active":""}" ${disabled?"disabled":""}>${esc(this.labels[k])}</button>`).join("")}</div>
     ${this.trip?`<label>Away until · ${esc(timezone)}<div class="row"><input type="datetime-local" value="${esc(this.until||"")}"><button data-choice="away" ${disabled?"disabled":""}>Apply away</button></div></label>`:""}
     <small>Leave the return time blank for midnight. Resume clears your dashboard choice. Calendar absences still apply.</small>
     <div role="status">${esc(this.message || "")}</div></section>
     <section><div class="bar"><h2>Rooms</h2><label>Duration <select>${[30,60,120].map(m=>`<option value="${m}" ${m===(this.minutes||60)?"selected":""}>${m} min</option>`).join("")}</select></label></div>
     <small>Current → target · Boost uses Comfort. Pause holds Frost, then resumes Auto.</small>${rooms}</section>
-    <section><h2>Next seven days</h2><small>${stale?"Last known plan · ":""}Local time · ${esc(this.cfg.first || "Person 1")}${this.cfg.second===false?"":" / "+esc(this.cfg.second || "Person 2")} · Working means working at home</small>
-    ${(a.forecast || []).map(([day,changes])=>`<div class="day"><strong>${esc(day)}</strong><div>${changes.map(([at,label])=>`<span>${esc(at)} &nbsp; ${esc(label)}</span>`).join("<br>")}</div></div>`).join("")}
+    <section><h2>Next seven days</h2><small>${stale?"Last known plan · ":""}Local time · ${esc(this.cfg.first || "Person 1")}${this.cfg.second===false?"":" / "+esc(this.cfg.second || "Person 2")}</small>
+    ${(a.forecast || []).map(([day,changes])=>`<div class="day"><strong>${esc(day)}</strong><div>${changes.map(([at,label])=>`<span>${esc(at)} &nbsp; ${esc(planLabel(label))}</span>`).join("<br>")}</div></div>`).join("")}
     </section></article>`;
     if (this.busy) root.querySelectorAll("button").forEach(b=>b.disabled=true);
   }
