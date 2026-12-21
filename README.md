@@ -326,6 +326,13 @@ Away wins over a holiday at home. No explicit Home event is needed.
 | A worker and a person on holiday | Normal programs plus configured bedroom and living area Comfort windows |
 | Nobody | Each heater follows its own week with Comfort replaced by Eco. Frost stays Frost |
 
+The updated blueprint leaves Auto in place whenever the saved hourly profile
+matches the requested one, including Away. This avoids switching to Manual
+and recalling a different manual temperature. Native adaptive start can still
+preheat before a scheduled Comfort slot. A Comfort slot during Away requires
+a temporary Eco target. Existing installations must update the imported
+blueprint and reload automations to pick up this change.
+
 The Away rule can target 5 °C during Frost hours. There is no Eco minimum.
 Additional heaters participate only when everyone is away. Manual holds and
 boosts win. No weekly schedules are rewritten. The plan is checked every

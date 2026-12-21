@@ -121,7 +121,7 @@ async def test_aliases_and_frost(tmp_path):
     path = Path(__file__).parents[1] / "blueprints/heating_modes.yaml"
     bp = Blueprint(parse_yaml(path.read_text()), expected_domain="automation", schema=BLUEPRINT_SCHEMA)
     values = dict(calendar_entity="calendar.test", planner="sensor.plan", living=["climate.test"],
-                  other=["climate.gym"], tag_first_away=["Work trip", "Office day"],
+                  office=["climate.office"], other=["climate.gym"], tag_first_away=["Work trip", "Office day"],
                   tag_second_away=["Visiting"], tag_both=[])
     inputs = BlueprintInputs(bp, {"use_blueprint": {"input": values}})
     inputs.validate()
@@ -145,22 +145,44 @@ async def test_aliases_and_frost(tmp_path):
         return {"calendar.test": {"events": events}}
 
     async def refresh(call):
-        assert len(call.data["events"]) == 2
+        assert len(call.data["events"]) == (2 if len(events) == 3 else 1)
         await sensor.async_refresh_modes(call.data["rules"], call.data["events"])
 
     async def command(call):
-        calls.append(call.data["temperature"])
+        calls.append(call.data.get("temperature"))
 
     hass.services.async_register("calendar", "get_events", calendar, supports_response=SupportsResponse.ONLY)
     hass.services.async_register("climastar_avant", "refresh_modes", refresh)
     hass.services.async_register("climastar_avant", "temporary_target", command)
-    for heater, level in [("climate.test", 2), ("climate.gym", 0)]:
+    for heater, level in [("climate.test", 2), ("climate.gym", 0), ("climate.office", 1)]:
         hass.states.async_set(heater, "auto", dict(program_units="C",
             weekly_program={str(d): [level]*24 for d in range(7)}, program_temperatures=[5, 17, 22]))
     script = Script(hass, PLATFORM_SCHEMA(cfg)["actions"], "test", "automation")
     await script.async_run(dict(cfg["variables"]), Context())
-    assert calls == [17, 5]
+    assert calls == [17]  # Only the Comfort slot needs an Eco hold.
     assert sensor.native_value == "Everyone away"
+
+    # Replay the holiday office scenario with no absences.
+    events[:] = [dict(summary="Holiday", start="2020-01-01", end="2099-01-01")]
+    cfg["variables"]["labels"]["both"] = ["Holiday"]
+    calls.clear()
+    await script.async_run(dict(cfg["variables"]), Context())
+    assert sensor.native_value == "Home holidays"
+    assert calls == []
+    office = dict(hass.states.get("climate.office").attributes)
+    office["weekly_program"] = {str(d): [2]*24 for d in range(7)}
+    hass.states.async_set("climate.office", "auto", office)
+    await script.async_run(dict(cfg["variables"]), Context())
+    assert calls == [17]
+    calls.clear()
+    for hold in [{}, {"pause_until": "later"}, {"boost_until": "later"}]:
+        hass.states.async_set("climate.office", "heat", dict(office, **hold))
+        await script.async_run(dict(cfg["variables"]), Context())
+    assert calls == []
+    office["weekly_program"] = {str(d): [1]*24 for d in range(7)}
+    hass.states.async_set("climate.office", "heat", dict(office, temporary_target_until="later"))
+    await script.async_run(dict(cfg["variables"]), Context())
+    assert calls == [None]  # Release only the calendar-owned hold.
 
 
 def test_person_labels_for_both_blueprints():
