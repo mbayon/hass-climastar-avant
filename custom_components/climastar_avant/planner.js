@@ -1,7 +1,7 @@
 const esc = value => String(value ?? "—").replace(/[&<>"']/g, c =>
   ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"})[c]);
-const choices = {both:"Both off", first_off:"Person 1 off", second_off:"Person 2 off",
-  away:"Away today", trip:"Trip", calendar:"Resume calendar"};
+const choices = {both:"Everyone on holiday", first_off:"Person 1 holiday", second_off:"Person 2 holiday",
+  first_away:"Person 1 away", second_away:"Person 2 away", away:"Everyone away", calendar:"Resume calendar"};
 const temp = n => Number.isFinite(n) ? n + "°" : "—";
 
 class ClimastarPlanner extends HTMLElement {
@@ -19,9 +19,7 @@ class ClimastarPlanner extends HTMLElement {
   }
   setConfig(config) {
     this.cfg = config;
-    this.labels = {...choices, both: config.second === false ? "Day off" : "Both off",
-      first_off: (config.first || "Person 1")+" off",
-      second_off: (config.second || "Person 2")+" off"};
+    this.labels = {...choices, trip:"Everyone away"};
   }
   set hass(hass) {
     this.h = hass;
@@ -40,7 +38,7 @@ class ClimastarPlanner extends HTMLElement {
   async act({choice, boost, cancel, open}) {
     if (open) { this.trip = !this.trip; this.render(); return; }
     let service = "choose_plan", data = {choice}, id = this.cfg.entity;
-    if (choice === "trip") {
+    if (choice === "away" && this.trip && this.until) {
       const input = this.shadowRoot.querySelector("input");
       if (!input.reportValidity()) return;
       data.until = input.value.replace("T"," ") + ":00";
@@ -56,6 +54,7 @@ class ClimastarPlanner extends HTMLElement {
     try {
       await this.h.callService("climastar_avant",service,data,{entity_id:id});
       this.trip = false;
+      this.until = "";
       this.message = "Request sent. Check the room targets below.";
     } catch (e) { this.message = e.message || "Request failed"; }
     finally { this.busy = false; this.render(); }
@@ -66,16 +65,32 @@ class ClimastarPlanner extends HTMLElement {
     const reason = unavailable ? "Unavailable" : x.boost_until ? "Comfort boost" :
       s.state === "off" ? "Off" : x.native_mode === "manual" && !x.temporary_target_until ? "Manual hold" :
       stale ? "Plan unconfirmed" : role === "Week" ?
-      (a.rooms.office.includes(id) && Object.values(a.people).includes("Home")
+      (a.rooms.office.includes(id) && Object.values(a.people).some(v => ["Working","Home"].includes(v))
         ? "Working at home · Weekly schedule" : "Weekly schedule") :
+      role === "Away" ? (a.away_end ? "Away" : "Office unused") +
+        (x.weekly_program?.[a.weekday]?.[a.hour] === 0 ? " · Frost" : " · Eco") :
       role === "Eco" ? (a.away_end ? "Away · Eco" : "Nobody working here · Eco") :
-      role === "Comfort" ? "Day off · Extra Comfort" : role.toUpperCase()+" schedule";
+      role === "Comfort" ? "Holiday · Extra Comfort" : role.toUpperCase()+" schedule";
     const heat = x.hvac_action === "heating";
+    let action = heat ? "● Heating" : esc(x.hvac_action || s?.state);
+    if (x.true_radiant_active && !unavailable) {
+      action = "True Radiant · Preheating";
+      const clock = new Intl.DateTimeFormat("en-US", {timeZone:this.h.config.time_zone,
+        weekday:"short",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date());
+      const part = key => clock.find(v=>v.type===key)?.value;
+      const day = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(part("weekday"));
+      for (let h=Number(part("hour"))+1; h<24; h++) {
+        if (x.weekly_program?.[day]?.[h] === 2) {
+          action += " · Comfort " + String(h).padStart(2,"0") + ":00";
+          break;
+        }
+      }
+    }
     const button = x.boost_until ? "cancel" : "boost";
     return `<div class="room"><div><strong>${esc(this.cfg.names?.[id] || x.friendly_name || id)}</strong>
       <small>${esc(reason)}${x.locked ? " · Locked" : ""}</small></div>
       <div>${temp(x.current_temperature)} → ${temp(x.temperature)}
-      <small class="${heat?"hot":""}">${heat?"● Heating":esc(x.hvac_action || s?.state)}</small></div>
+      <small class="${heat?"hot":""}">${action}</small></div>
       <button data-${button}="${esc(id)}" ${unavailable?"disabled":""}>${x.boost_until?"End boost":"Boost"}</button></div>`;
   }
   render() {
@@ -90,7 +105,9 @@ class ClimastarPlanner extends HTMLElement {
     const stale = disabled || !a.updated || Date.now()-Date.parse(a.updated)>900000 || a.pending;
     const people = Object.entries(a.people || {}).map(([key,v]) =>
       esc(this.cfg[key] || (key==="first"?"Person 1":"Person 2"))+" · "+esc(v)).join(" &nbsp; / &nbsp; ");
-    const buttons = Object.keys(choices).filter(k => this.cfg.second!==false || !k.endsWith("_off"));
+    const buttons = Object.keys(choices).filter(k =>
+      (!k.includes("_") || (this.cfg.second!==false && a.people?.second)) &&
+      (!k.endsWith("_away") || a.weekday !== undefined));
     const rooms = Object.entries(a.rooms || {}).flatMap(([key,ids]) =>
       ids.map(id=>this.room(id,a.roles[key],a,stale))).join("");
     root.innerHTML = `<style>
@@ -114,13 +131,13 @@ class ClimastarPlanner extends HTMLElement {
     ${people}<small>${a.updated?"Last check "+format(a.updated):"Waiting for the first calendar check"}
     ${a.override?" · "+esc(this.labels[a.override.choice])+" until "+format(a.override.end*1000):" · Calendar"}</small></header>
     <section><h2>Change today's plan</h2><div class="row">${buttons.map(k=>
-      `<button data-${k==="trip"?"open":"choice"}="${k}" class="${a.override?.choice===k?"active":""}" ${disabled?"disabled":""}>${esc(this.labels[k])}</button>`).join("")}</div>
-    ${this.trip?`<label>Resume at · ${esc(timezone)}<div class="row"><input type="datetime-local" required value="${esc(this.until||"")}"><button data-choice="trip" ${disabled?"disabled":""}>Start trip</button></div></label>`:""}
-    <small>Changes expire at midnight except trips. Resume clears the dashboard choice. Calendar absences still apply. Days off extend Comfort on workdays only.</small>
+      `<button data-${k==="away"?"open":"choice"}="${k}" class="${a.override?.choice===k?"active":""}" ${disabled?"disabled":""}>${esc(this.labels[k])}</button>`).join("")}</div>
+    ${this.trip?`<label>Away until · ${esc(timezone)}<div class="row"><input type="datetime-local" value="${esc(this.until||"")}"><button data-choice="away" ${disabled?"disabled":""}>Apply away</button></div></label>`:""}
+    <small>Leave the return time blank for midnight. Resume clears your dashboard choice. Calendar absences still apply.</small>
     <div role="status">${esc(this.message || "")}</div></section>
     <section><div class="bar"><h2>Rooms</h2><label>Boost <select>${[30,60,120].map(m=>`<option value="${m}" ${m===(this.minutes||60)?"selected":""}>${m} min</option>`).join("")}</select></label></div>
     <small>Current → target · Reasons show the plan. Actual heat depends on the heater.</small>${rooms}</section>
-    <section><h2>Next seven days</h2><small>${stale?"Last known plan · ":""}Local time · ${esc(this.cfg.first || "Person 1")}${this.cfg.second===false?"":" / "+esc(this.cfg.second || "Person 2")} · Home means working at home</small>
+    <section><h2>Next seven days</h2><small>${stale?"Last known plan · ":""}Local time · ${esc(this.cfg.first || "Person 1")}${this.cfg.second===false?"":" / "+esc(this.cfg.second || "Person 2")} · Working means working at home</small>
     ${(a.forecast || []).map(([day,changes])=>`<div class="day"><strong>${esc(day)}</strong><div>${changes.map(([at,label])=>`<span>${esc(at)} &nbsp; ${esc(label)}</span>`).join("<br>")}</div></div>`).join("")}
     </section></article>`;
     if (this.busy) root.querySelectorAll("button").forEach(b=>b.disabled=true);

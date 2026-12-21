@@ -1,0 +1,236 @@
+blueprint:
+  name: Climastar Avant WiFi • Calendar heating modes
+  domain: automation
+  description: >-
+    Use a trusted calendar with calendar.get_events and Avant WiFi 0.7 or later.
+    Choose each Celsius heater once. Leave unused rooms empty. Everyone works
+    at home by default. Away replaces Comfort with Eco and keeps Frost.
+    Away takes priority over holiday at home.
+    Manual holds and boosts take priority. Use one automation per heater.
+  input:
+    planner:
+      name: Climastar heating plan sensor
+      selector:
+        entity: {filter: [{domain: sensor, integration: climastar_avant}]}
+    calendar_entity:
+      name: Heating planner
+      selector:
+        entity: {filter: [{domain: calendar}]}
+    living:
+      name: Living area heaters
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    bedroom:
+      name: Bedroom area heaters
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    office:
+      name: Office area heaters
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    other:
+      name: Additional heaters affected only when everyone is away
+      default: []
+      selector:
+        entity: {filter: [{domain: climate, integration: climastar_avant}], multiple: true}
+    two_people:
+      name: Include person 2
+      default: true
+      selector: {boolean: {}}
+    source_day:
+      name: Program to follow when everyone at home is on holiday
+      default: sat
+      selector: {select: {options: [mon, tue, wed, thu, fri, sat, sun]}}
+    titles:
+      name: Calendar phrases
+      description: Add one exact title at a time and press Enter. Matching ignores case and outer spaces. Each title belongs to one list only. Leave unused lists empty.
+      input:
+        tag_away:
+          name: Everyone away
+          default: ["Heat - Everyone away"]
+          selector: {select: {options: [], multiple: true, custom_value: true, mode: dropdown}}
+        tag_both:
+          name: Everyone on holiday at home
+          default: ["Heat - Everyone on holiday at home"]
+          selector: {select: {options: [], multiple: true, custom_value: true, mode: dropdown}}
+        tag_first_away:
+          name: Person 1 away
+          default: ["Heat - Person 1 away"]
+          selector: {select: {options: [], multiple: true, custom_value: true, mode: dropdown}}
+        tag_first_off:
+          name: Person 1 on holiday at home
+          default: ["Heat - Person 1 on holiday at home"]
+          selector: {select: {options: [], multiple: true, custom_value: true, mode: dropdown}}
+        tag_second_away:
+          name: Person 2 away
+          default: ["Heat - Person 2 away"]
+          selector: {select: {options: [], multiple: true, custom_value: true, mode: dropdown}}
+        tag_second_off:
+          name: Person 2 on holiday at home
+          default: ["Heat - Person 2 on holiday at home"]
+          selector: {select: {options: [], multiple: true, custom_value: true, mode: dropdown}}
+    extended:
+      name: Extra Comfort for one working and one on holiday at home
+      description: Choose same-day intervals in local time. Equal times disable a window. Changes are checked every ten minutes.
+      collapsed: true
+      input:
+        morning_start:
+          name: Bedroom start
+          default: "08:00:00"
+          selector: {time: {}}
+        morning_end:
+          name: Bedroom end
+          default: "10:00:00"
+          selector: {time: {}}
+        lunch_start:
+          name: Living area start
+          default: "11:00:00"
+          selector: {time: {}}
+        lunch_end:
+          name: Living area end
+          default: "14:00:00"
+          selector: {time: {}}
+mode: queued
+max: 5
+max_exceeded: silent
+trace:
+  stored_traces: 0
+variables:
+  planner: !input planner
+  calendar_id: !input calendar_entity
+  living: !input living
+  bedroom: !input bedroom
+  office: !input office
+  other: !input other
+  labels:
+    away: !input tag_away
+    both: !input tag_both
+    first_away: !input tag_first_away
+    first_off: !input tag_first_off
+    second_away: !input tag_second_away
+    second_off: !input tag_second_off
+  source_day: !input source_day
+triggers:
+  - trigger: state
+    entity_id: !input planner
+    attribute: override
+  - trigger: homeassistant
+    event: start
+  - trigger: calendar
+    entity_id: !input calendar_entity
+    event: start
+  - trigger: calendar
+    entity_id: !input calendar_entity
+    event: end
+  - trigger: time_pattern
+    minutes: "/10"
+conditions:
+  - condition: template
+    value_template: >-
+      {% set names = labels.values() | sum(start=[]) | map('trim') | map('lower') | list %}
+      {% set heaters = living + bedroom + office + other %}
+      {{ has_value(calendar_id) and '' not in names and names | unique | list | count == names | count
+         and heaters | unique | list | count == heaters | count and heaters | count > 0 }}
+actions:
+  - action: calendar.get_events
+    target:
+      entity_id: !input calendar_entity
+    data:
+      duration: {days: 8}
+    response_variable: agenda
+  - condition: template
+    value_template: "{{ calendar_id in agenda and 'events' in agenda[calendar_id] }}"
+  - variables:
+      # Dates without an offset are local midnight. The end is exclusive.
+      intervals: >-
+        {% set ns = namespace(tags=[]) %}
+        {% for event in agenda[calendar_id].events %}
+          {% set title = event.summary | default('') | trim | lower %}
+          {% for tag, values in labels.items() if title in (values | map('trim') | map('lower') | list) %}
+            {% set start = as_datetime(event.start) %}
+            {% set end = as_datetime(event.end) %}
+            {% if start.tzinfo is none %}{% set start = start.replace(tzinfo=now().tzinfo) %}{% endif %}
+            {% if end.tzinfo is none %}{% set end = end.replace(tzinfo=now().tzinfo) %}{% endif %}
+            {% set ns.tags = ns.tags + [[tag, as_timestamp(start), as_timestamp(end)]] %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.tags }}
+  - action: climastar_avant.refresh_modes
+    target:
+      entity_id: !input planner
+    data:
+      events: "{{ intervals }}"
+      rules:
+        living: !input living
+        bedroom: !input bedroom
+        office: !input office
+        two_people: !input two_people
+        other: !input other
+        source_day: !input source_day
+        morning_start: !input morning_start
+        morning_end: !input morning_end
+        lunch_start: !input lunch_start
+        lunch_end: !input lunch_end
+  - condition: template
+    value_template: "{{ has_value(planner) and state_attr(planner, 'roles') is mapping }}"
+  - variables:
+      away_end: "{{ state_attr(planner, 'away_end') }}"
+  - repeat:
+      for_each: "{{ living + bedroom + office + other }}"
+      sequence:
+        - variables:
+            heater: "{{ repeat.item }}"
+            room: "{{ 'living' if heater in living else 'bedroom' if heater in bedroom else 'office' if heater in office else 'other' }}"
+            week: "{{ state_attr(heater, 'weekly_program') }}"
+            levels: "{{ state_attr(heater, 'program_temperatures') }}"
+            # -1 means release only a calendar-owned target.
+            profile: >-
+              {% set h = now().hour %}
+              {% set role = state_attr(planner, 'roles')[room] %}
+              {% if role == 'Away' and week is mapping %}
+                {% set today = ((now().weekday() + 1) % 7) | string %}
+                {% set level = week.get(today, [])[h] | int(-1) %}
+                {{ 1 if level == 2 else level }}
+              {% elif role == 'Comfort' %}2
+              {% elif role == source_day and week is mapping %}
+                {% set source = ['sun','mon','tue','wed','thu','fri','sat'].index(source_day) | string %}
+                {{ week[source][h] if source in week else -1 }}
+              {% else %}-1{% endif %}
+            # Keep adaptive start and Auto whenever the normal week already agrees.
+            use_week: >-
+              {{ state_attr(planner, 'roles')[room] != 'Away' and week is mapping and
+                 week.get(((now().weekday() + 1) % 7) | string, [])[now().hour] | int(-2)
+                 == profile | int(-1) }}
+            deadline: >-
+              {% set epoch = as_timestamp(now()) %}
+              {# Recheck Frost/Eco each hour even if a trip lasts several days. #}
+              {{ ([away_end, epoch + 1800] | min if away_end > 0 else epoch + 1800)
+                 | timestamp_utc }}
+        - if:
+            - condition: template
+              value_template: >-
+                {{ has_value(heater) and state_attr(heater, 'program_units') == 'C'
+                   and state_attr(heater, 'boost_until') is none }}
+          then:
+            - choose:
+                - conditions: >-
+                    {{ not use_week and profile | int(-1) in [0,1,2] and levels is sequence and levels | length == 3
+                       and is_number(levels[profile | int]) }}
+                  sequence:
+                    - action: climastar_avant.temporary_target
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ heater }}"
+                      data:
+                        temperature: "{{ levels[profile | int] | float }}"
+                        until: "{{ deadline }}"
+                - conditions: >-
+                    {{ (use_week or profile | int(-1) == -1) and state_attr(heater, 'temporary_target_until') is not none }}
+                  sequence:
+                    - action: climastar_avant.temporary_target
+                      continue_on_error: true
+                      target:
+                        entity_id: "{{ heater }}"
