@@ -70,7 +70,16 @@ choose_plan:
     choice:
       required: true
       selector:
-        select: {options: [calendar, both, first_off, second_off, first_away, second_away, away, trip]}
+        select:
+          options:
+            - {value: calendar, label: Resume calendar}
+            - {value: both, label: Everyone · Home holidays}
+            - {value: first_off, label: Person 1 · Home holidays}
+            - {value: second_off, label: Person 2 · Home holidays}
+            - {value: first_away, label: Person 1 · Away}
+            - {value: second_away, label: Person 2 · Away}
+            - {value: away, label: Everyone · Away}
+            - {value: trip, label: Away until return}
     until:
       description: Optional local return time for Away. Defaults to midnight.
       selector: {datetime: {}}

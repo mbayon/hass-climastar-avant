@@ -37,7 +37,7 @@ def test_preview():
     days = forecast(NOW, RULES, events, {"choice": "both", "end": start+180})
     assert len(days) == 7
     assert [r[1].split(" ·")[0] for r in days[0][1]] == [
-        "Everyone off", "Away", "Everyone off", "Workday"]
+        "Home holidays", "Away", "Home holidays", "Away / Home working"]
     assert days[1][1][0][1] == "Rest day"
 
 
@@ -100,7 +100,7 @@ def test_calendar_only_profiles():
     rules = {k: v for k, v in RULES.items() if k not in ("workdays", "office_first", "office_second")}
     def plan(*tags):
         return decision(NOW, rules, [(t, 0, 3e9) for t in tags], None)
-    assert plan()["people"] == {"first": "Working", "second": "Working"}
+    assert plan()["people"] == {"first": "Home working", "second": "Home working"}
     assert plan("first_away")["roles"]["office"] == "Week"
     assert plan("first_away", "second_off")["roles"]["living"] == "sat"
     assert plan("first_off")["roles"]["bedroom"] == "Comfort"
@@ -161,3 +161,14 @@ async def test_aliases_and_frost(tmp_path):
     await script.async_run(dict(cfg["variables"]), Context())
     assert calls == [17, 5]
     assert sensor.native_value == "Everyone away"
+
+
+def test_person_labels_for_both_blueprints():
+    for rules in [RULES, {k: v for k, v in RULES.items() if k != "workdays"}]:
+        for tag in ["both", "second_off", "away", "first_away", "first_office"]:
+            events = [(tag, 0, 3e9)]
+            plan = decision(NOW, rules, events, None)
+            assert set(plan["people"].values()) <= {"Home working", "Home holidays", "Away"}
+            if tag == "both":
+                assert plan["name"] == "Home holidays"
+            assert " off" not in str(forecast(NOW, rules, events, None)).lower()

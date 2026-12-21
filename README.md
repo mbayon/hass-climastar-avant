@@ -261,8 +261,8 @@ Use distinct titles, ignoring case and surrounding spaces. Blank or duplicate
 titles and duplicate heater assignments stop the automation.
 
 - Trip and Away apply the heater's Eco target to every selected room.
-- On workdays, everyone off uses a chosen day's saved living and bedroom
-  program. One person off adds morning bedroom and lunchtime living Comfort.
+- On workdays, a shared holiday uses a chosen day's saved living and bedroom
+  program. One person on holiday adds morning bedroom and lunchtime living Comfort.
 - The office follows its normal program if anyone works at home, otherwise
   it uses Eco on workdays. Home overrides office and leave overrides both.
   Disable person 2 for a one-person household.
@@ -301,6 +301,15 @@ The first check runs at startup, at calendar boundaries or within ten minutes.
 The card shows actual temperatures, requested targets and planned reasons.
 It can take a cloud update for them to agree. Each preview row begins at
 midnight or the latest check today. Later entries show timed changes.
+
+#### Planner labels (0.7.1)
+
+Each person has one status, **Home working**, **Home holidays** or **Away**.
+The household heading reflects the people at home. Mixed forecast entries list
+Person 1 first. The planner still accepts existing calendar titles, automation
+inputs and service keys. If you have other automations matching the plan
+sensor's text, update them to use the new labels. No blueprint reimport is
+required for this patch.
 
 #### Calendar phrases
 
