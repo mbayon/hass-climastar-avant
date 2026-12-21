@@ -89,8 +89,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         func="async_temporary_target",
         schema={vol.Optional("temperature"): vol.Coerce(float), vol.Optional("until"): cv.datetime},
     )
+    from .planner import CHOICES
+    async_register_platform_entity_service(
+        hass, DOMAIN, "choose_plan", entity_domain="sensor", func="async_choose",
+        schema={vol.Required("choice"): vol.In(CHOICES), vol.Optional("until"): cv.datetime},
+    )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "refresh_plan", entity_domain="sensor", func="async_refresh_plan",
+        schema={vol.Required("rules"): dict, vol.Required("events"): list},
+    )
     await hass.http.async_register_static_paths([
         StaticPathConfig(f"/climastar_avant/{name}", str(Path(__file__).with_name(name)), False)
-        for name in ("week.js", "analytics.js")
+        for name in ("week.js", "analytics.js", "planner.js")
     ])
     return True
