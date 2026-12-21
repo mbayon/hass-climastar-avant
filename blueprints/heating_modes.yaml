@@ -201,7 +201,7 @@ actions:
               {% else %}-1{% endif %}
             # Keep adaptive start and Auto whenever the normal week already agrees.
             use_week: >-
-              {{ state_attr(planner, 'roles')[room] != 'Away' and week is mapping and
+              {{ week is mapping and
                  week.get(((now().weekday() + 1) % 7) | string, [])[now().hour] | int(-2)
                  == profile | int(-1) }}
             deadline: >-
@@ -213,7 +213,9 @@ actions:
             - condition: template
               value_template: >-
                 {{ has_value(heater) and state_attr(heater, 'program_units') == 'C'
-                   and state_attr(heater, 'boost_until') is none }}
+                   and state_attr(heater, 'boost_until') is none
+                   and state_attr(heater, 'pause_until') is none
+                   and (is_state(heater, 'auto') or state_attr(heater, 'temporary_target_until') is not none) }}
           then:
             - choose:
                 - conditions: >-
