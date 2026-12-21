@@ -82,7 +82,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         hass, DOMAIN, "cancel_boost", entity_domain="climate", func="async_cancel_boost",
         schema={},
     )
+    from homeassistant.helpers import config_validation as cv
+
+    async_register_platform_entity_service(
+        hass, DOMAIN, "temporary_target", entity_domain="climate",
+        func="async_temporary_target",
+        schema={vol.Optional("temperature"): vol.Coerce(float), vol.Optional("until"): cv.datetime},
+    )
     await hass.http.async_register_static_paths([
-        StaticPathConfig("/climastar_avant/week.js", str(Path(__file__).with_name("week.js")), False)
+        StaticPathConfig(f"/climastar_avant/{name}", str(Path(__file__).with_name(name)), False)
+        for name in ("week.js", "analytics.js")
     ])
     return True

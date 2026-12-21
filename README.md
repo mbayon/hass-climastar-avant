@@ -177,3 +177,81 @@ reading, target and minutes to first reach target minus 0.5 °C. Opening the
 card midway through a period shows the observations since the integration
 started tracking it. Restarting HA starts a new measurement. The last period
 remains visible until the next one. Use the climate history for earlier days.
+
+### Automation targets and heating analytics (0.5.0)
+
+Use `climastar_avant.temporary_target` with a Celsius climate entity, a
+`temperature` in 0.5 °C steps and an offset-aware ISO 8601 `until` within the
+next 32 days. For example, an automation can request a two-hour Eco period.
+
+```yaml
+action: climastar_avant.temporary_target
+target:
+  entity_id: climate.example
+data:
+  temperature: 17
+  until: "{{ (now() + timedelta(hours=2)).isoformat() }}"
+```
+
+Omit both data fields to release only an automation hold. Automations share
+one hold per heater. Use a single controller. Normal manual choices and
+timed boosts take precedence. Check `temporary_target` and
+`temporary_target_until` on the climate entity. Identical retries do not send
+the target again. Later deadlines renew within the last 15 minutes.
+Expiry is managed by Home Assistant and requires connectivity to resume Auto.
+Release active holds before uninstalling. The heater week stays intact.
+
+Register the existing `/climastar_avant/week.js` module once and refresh the
+browser. Add this optional card to a dashboard.
+
+```yaml
+type: custom:climastar-analytics
+price: sensor.hourly_price
+rooms:
+  - name: Example
+    climate: climate.example
+    energy: sensor.example_energy_consumption
+```
+
+The card uses local Recorder history for today and the six previous days.
+It expects Celsius climates, cumulative kWh sensors and an hourly €/kWh
+price. It uses the home time zone, refreshes today every five minutes and
+does not create new statistics. Energy belongs to the day of the reported
+increment. Cost estimates use the price 30 minutes before that report,
+clamped to the start of the selected day. Delays, outages, midnight and
+older incorrectly scaled readings affect the estimates. Missing starting
+totals and counter resets suppress energy totals. Missing prices suppress
+affected costs. Heater hours sum reported heating durations, including
+simultaneous heating. Comfort metrics use periods when the actual target
+matches the configured Comfort level. No calendar data goes into this card.
+
+### Optional heating calendar
+
+Import [the automation blueprint](blueprints/heating_calendar.yaml) through
+**Settings → Automations & scenes → Blueprints → Import blueprint** using the
+GitHub file URL, then create an automation from it. For private installations
+copy the file to `config/blueprints/automation/climastar_avant/` and reload
+automations. Requires 0.5.0 or later, Celsius heaters and a trusted calendar
+supporting `calendar.get_events`. Anyone who can add matching events can
+influence heating, including through accepted invitations.
+
+Pick a calendar and assign each heater to at most one room group. Open
+**Event titles**, **Weekly routine** and **Extra Comfort** to adjust the
+defaults. Edit the same automation later to change calendars or labels.
+Use distinct titles, ignoring case and surrounding spaces. Blank or duplicate
+titles and duplicate heater assignments stop the automation.
+
+- Trip and Away apply the heater's Eco target to every selected room.
+- On workdays, everyone off uses a chosen day's saved living and bedroom
+  program. One person off adds morning bedroom and lunchtime living Comfort.
+- The office follows its normal program if anyone works at home, otherwise
+  it uses Eco on workdays. Home overrides office and leave overrides both.
+  Disable person 2 for a one-person household.
+
+Calendar boundaries, startup and ten-minute checks reconcile active events.
+Ordinary targets expire after 30 minutes unless renewed. Away targets last
+until the event ends, renewed up to 31 days ahead. Allow for calendar sync
+and cloud delays. Before removing a heater, disabling the automation or
+changing calendars during a trip, release any remaining calendar targets
+with the target-only action above. The blueprint disables stored traces to
+limit retention of event details. It never rewrites the weekly program.

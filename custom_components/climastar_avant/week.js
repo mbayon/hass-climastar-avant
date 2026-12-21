@@ -28,6 +28,7 @@ class ClimastarWeek extends HTMLElement {
       state.state === this.entity.state &&
       [
         "boost_until",
+        "temporary_target_until", "temporary_target",
         "comfort_recovery",
         "native_mode",
         "locked",
@@ -136,6 +137,9 @@ class ClimastarWeek extends HTMLElement {
       const until = a.boost_until;
       add(panel, "strong", until ? "Boost until " + clock(until) :
         "Temporary Comfort · " + a.program_temperatures[2] + " °C");
+      if (a.temporary_target_until)
+        add(panel, "small", "Temporary target · " + a.temporary_target + " °C until " +
+          new Date(a.temporary_target_until).toLocaleString());
       const actions = add(panel, "div", "");
       actions.className = "bar";
       if (until) {
@@ -143,9 +147,9 @@ class ClimastarWeek extends HTMLElement {
       } else {
         for (const n of [30, 60, 120])
           add(actions, "button", n + " min", () => this.boost(n)).disabled =
-            this.boostBusy || a.native_mode !== "auto" || a.locked;
+            this.boostBusy || (a.native_mode !== "auto" && !a.temporary_target_until) || a.locked;
       }
-      add(panel, "small", !until && a.native_mode !== "auto" ? "Select Auto to start a boost." :
+      add(panel, "small", !until && (a.native_mode !== "auto" && !a.temporary_target_until) ? "Select Auto to start a boost." :
         "Auto resumes when Home Assistant and the heater are online.");
       if (this.boostError) add(panel, "small", this.boostError).setAttribute("role", "alert");
       const r = a.comfort_recovery;
@@ -235,3 +239,6 @@ class ClimastarWeek extends HTMLElement {
 }
 if (!customElements.get("climastar-week"))
   customElements.define("climastar-week", ClimastarWeek);
+
+// Load the optional dashboard card alongside the already registered resource.
+if (typeof window !== "undefined") import("./analytics.js");

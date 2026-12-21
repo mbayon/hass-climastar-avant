@@ -53,9 +53,13 @@ class ClimastarClimate(ClimastarHeaterEntity, ClimateEntity):
     async def async_boost(self, minutes):
         await self.comfort.start(minutes)
 
+    async def async_temporary_target(self, temperature=None, until=None):
+        await self.comfort.temporary(temperature, until)
+
     async def async_cancel_boost(self):
         async with self.comfort.lock:
-            await self.comfort.reconcile(dt_util.utcnow(), cancel=True)
+            if self.comfort.pending and not self.comfort.pending.get("scheduled"):
+                await self.comfort.reconcile(dt_util.utcnow(), cancel=True)
             self.async_write_ha_state()
 
     @property
