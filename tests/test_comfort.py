@@ -95,3 +95,62 @@ async def test_storage_failure_prevents_manual_hold(room):
     with pytest.raises(HomeAssistantError):
         await boost.start(30)
     room._runtime.client.async_set_target_temperature.assert_not_awaited()
+
+
+@pytest.mark.parametrize("minutes", [30, 60, 120])
+async def test_pause_survives_restart_and_calendar(room, minutes):
+    room.heater.status.update(ice_temp="5.5")
+    hold = comfort.Comfort(room)
+    await hold.setup()
+    await hold.pause(minutes)
+    client = room._runtime.client
+    assert client.async_set_target_temperature.await_args.args[-2:] == (5.5, "C")
+    assert "boost_until" not in hold.attributes
+    room.heater.status.update(mode="manual", stemp="5.5")
+    restored = comfort.Comfort(room)
+    await restored.setup()
+    assert restored.attributes["pause_target"] == 5.5
+    await restored.temporary(22, dt_util.utcnow() + timedelta(hours=1))
+    await restored.temporary()
+    client.async_set_target_temperature.assert_awaited_once()
+    client.async_set_heater_mode.assert_not_awaited()
+    await restored.tick(dt_util.utcnow() + timedelta(minutes=minutes))
+    assert client.async_set_heater_mode.await_args.args[-1] == "auto"
+    room.heater.status.update(mode="auto")
+    await restored.tick(dt_util.utcnow() + timedelta(minutes=minutes+1))
+    assert "pause_until" not in restored.attributes
+
+
+@pytest.mark.parametrize("scheduled", [False, True])
+async def test_pause_replaces_owned_hold_and_resumes_early(room, scheduled):
+    from custom_components.climastar_avant.climate import ClimastarClimate
+    room.heater.status.update(ice_temp="5")
+    hold = room.comfort = comfort.Comfort(room)
+    await hold.setup()
+    if scheduled:
+        await hold.temporary(22, dt_util.utcnow() + timedelta(hours=1))
+    else:
+        await hold.start(30)
+    room.heater.status.update(mode="manual", stemp="22")
+    await hold.pause(60)
+    room.heater.status.update(stemp="5")
+    await ClimastarClimate._end_hold(room, "boost_until")
+    room._runtime.client.async_set_heater_mode.assert_not_awaited()
+    await ClimastarClimate._end_hold(room, "pause_until")
+    room._runtime.client.async_set_heater_mode.assert_awaited_once()
+
+
+async def test_pause_respects_manual(room):
+    hold = comfort.Comfort(room)
+    await hold.setup()
+    with pytest.raises(HomeAssistantError):
+        await hold.pause(60)
+    room.heater.status.update(ice_temp="5", mode="manual")
+    with pytest.raises(HomeAssistantError):
+        await hold.pause(60)
+    room.heater.status.update(mode="auto")
+    await hold.pause(60)
+    room.heater.status.update(mode="manual", stemp="19")
+    await hold.tick(dt_util.utcnow() + timedelta(hours=2))
+    assert not hold.pending
+    room._runtime.client.async_set_heater_mode.assert_not_awaited()

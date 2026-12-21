@@ -155,6 +155,25 @@ upgrading. Keep the per-heater checkpoints with the corresponding history.
 A downgrade to the old conversion can look like a meter reset. If a rollback
 is necessary, avoid publishing old-scale readings into the corrected series.
 
+### Pause heating (0.7.0)
+
+On the planner choose a duration and press **Pause** next to one room.
+On the weekly card select 30, 60 or 120 minutes under **Pause heating**.
+The heater holds its configured Frost temperature, so it can still heat
+if the room becomes very cold. The other rooms and saved program stay
+unchanged. Pause can replace a confirmed Boost or calendar target. It
+requires Auto otherwise, an unlocked Celsius heater and a closed window.
+
+Press **Resume heating** to return to Auto early. A replaced Boost ends.
+Calendar rules apply again on their next check, normally within ten minutes.
+Home Assistant persists the deadline across restarts. A disconnected heater
+can remain at Frost until HA and the cloud reconnect. Resume before disabling
+the integration. A different manual target takes priority.
+
+Automations can call `climastar_avant.pause_heating` with a climate target
+and `minutes`, then `climastar_avant.resume_heating` with the same target.
+The climate attributes `pause_until` and `pause_target` show an active hold.
+
 ### Temporary Comfort and recovery
 
 The weekly card offers 30, 60 and 120 minute holds for Celsius heaters in

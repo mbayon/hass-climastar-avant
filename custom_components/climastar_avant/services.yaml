@@ -99,3 +99,27 @@ refresh_modes:
     events:
       required: true
       selector: {object: {}}
+pause_heating:
+  name: Pause heating
+  description: Hold the heater at its configured Frost temperature and resume Auto when the timer expires. Requires Home Assistant and cloud connectivity to end.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant
+  fields:
+    minutes:
+      name: Duration
+      required: true
+      selector:
+        select:
+          options:
+            - {value: "30", label: "30 minutes"}
+            - {value: "60", label: "60 minutes"}
+            - {value: "120", label: "120 minutes"}
+resume_heating:
+  name: Resume heating
+  description: Resume Auto if the heater is still following this pause.
+  target:
+    entity:
+      domain: climate
+      integration: climastar_avant

@@ -27,7 +27,7 @@ class ClimastarWeek extends HTMLElement {
       this.entity &&
       state.state === this.entity.state &&
       [
-        "boost_until",
+        "boost_until", "pause_until", "pause_target",
         "temporary_target_until", "temporary_target",
         "comfort_recovery",
         "native_mode",
@@ -59,12 +59,12 @@ class ClimastarWeek extends HTMLElement {
     this.message = "";
     this.render();
   }
-  async boost(minutes) {
+  async hold(service, minutes) {
     this.boostBusy = true;
     this.boostError = "";
     this.render();
     try {
-      await this.ha.callService("climastar_avant", minutes ? "boost" : "cancel_boost", {
+      await this.ha.callService("climastar_avant", service, {
         entity_id: this.idForHeater,
         ...(minutes ? { minutes } : {}),
       });
@@ -134,22 +134,33 @@ class ClimastarWeek extends HTMLElement {
       const panel = q("#comfort");
       panel.hidden = false;
       const clock = iso => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const until = a.boost_until;
-      add(panel, "strong", until ? "Boost until " + clock(until) :
+      const until = a.pause_until || a.boost_until;
+      const frost = a.program_temperatures[0];
+      add(panel, "strong", a.pause_until ? "Paused at " + a.pause_target + " °C until " + clock(until) :
+        a.boost_until ? "Boost until " + clock(until) :
         "Temporary Comfort · " + a.program_temperatures[2] + " °C");
       if (a.temporary_target_until)
         add(panel, "small", "Temporary target · " + a.temporary_target + " °C until " +
           new Date(a.temporary_target_until).toLocaleString());
       const actions = add(panel, "div", "");
       actions.className = "bar";
-      if (until) {
-        add(actions, "button", "End boost", () => this.boost(0)).disabled = this.boostBusy;
+      if (a.pause_until) {
+        add(actions, "button", "Resume heating", () => this.hold("resume_heating")).disabled = this.boostBusy;
       } else {
+        const disabled = this.boostBusy || a.locked ||
+          (a.native_mode !== "auto" && !a.temporary_target_until && !a.boost_until);
+        if (a.boost_until)
+          add(actions, "button", "End boost", () => this.hold("cancel_boost")).disabled = this.boostBusy;
+        else
+          for (const n of [30, 60, 120])
+            add(actions, "button", n + " min", () => this.hold("boost", n)).disabled = disabled;
+        add(panel, "strong", "Pause heating · Frost " + frost + " °C");
+        const pause = add(panel, "div", "");
+        pause.className = "bar";
         for (const n of [30, 60, 120])
-          add(actions, "button", n + " min", () => this.boost(n)).disabled =
-            this.boostBusy || (a.native_mode !== "auto" && !a.temporary_target_until) || a.locked;
+          add(pause, "button", n + " min", () => this.hold("pause_heating", n)).disabled = disabled;
       }
-      add(panel, "small", !until && (a.native_mode !== "auto" && !a.temporary_target_until) ? "Select Auto to start a boost." :
+      add(panel, "small", !until && (a.native_mode !== "auto" && !a.temporary_target_until) ? "Select Auto to boost or pause." :
         "Auto resumes when Home Assistant and the heater are online.");
       if (this.boostError) add(panel, "small", this.boostError).setAttribute("role", "alert");
       const r = a.comfort_recovery;

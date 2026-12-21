@@ -35,7 +35,7 @@ class ClimastarPlanner extends HTMLElement {
     this.timer = setInterval(() => this.render(), 60000);
   }
   disconnectedCallback() { clearInterval(this.timer); }
-  async act({choice, boost, cancel, open}) {
+  async act({choice, boost, cancel, pause, resume, open}) {
     if (open) { this.trip = !this.trip; this.render(); return; }
     let service = "choose_plan", data = {choice}, id = this.cfg.entity;
     if (choice === "away" && this.trip && this.until) {
@@ -43,10 +43,10 @@ class ClimastarPlanner extends HTMLElement {
       if (!input.reportValidity()) return;
       data.until = input.value.replace("T"," ") + ":00";
     }
-    if (boost || cancel) {
-      id = boost || cancel;
-      service = boost ? "boost" : "cancel_boost";
-      data = boost ? {minutes:this.minutes || 60} : {};
+    if (boost || cancel || pause || resume) {
+      id = boost || cancel || pause || resume;
+      service = pause ? "pause_heating" : resume ? "resume_heating" : boost ? "boost" : "cancel_boost";
+      data = boost || pause ? {minutes:this.minutes || 60} : {};
     }
     this.busy = true;
     this.message = "";
@@ -62,7 +62,10 @@ class ClimastarPlanner extends HTMLElement {
   room(id, role, a, stale) {
     const s = this.h.states[id], x = s?.attributes || {};
     const unavailable = !s || ["unavailable","unknown"].includes(s.state);
-    const reason = unavailable ? "Unavailable" : x.boost_until ? "Comfort boost" :
+    const reason = unavailable ? "Unavailable" :
+      x.pause_until ? "Paused at " + temp(x.pause_target) + " until " +
+        new Date(x.pause_until).toLocaleTimeString([], {timeZone:this.h.config.time_zone,hour:"2-digit",minute:"2-digit"}) :
+      x.boost_until ? "Comfort boost" :
       s.state === "off" ? "Off" : x.native_mode === "manual" && !x.temporary_target_until ? "Manual hold" :
       stale ? "Plan unconfirmed" : role === "Week" ?
       (a.rooms.office.includes(id) && Object.values(a.people).some(v => ["Working","Home"].includes(v))
@@ -86,12 +89,17 @@ class ClimastarPlanner extends HTMLElement {
         }
       }
     }
-    const button = x.boost_until ? "cancel" : "boost";
+    const control = (key, label, disabled=false) =>
+      `<button data-${key}="${esc(id)}" ${unavailable || disabled ? "disabled":""}>${label}</button>`;
+    const blocked = x.locked || (s?.state !== "auto" && !x.temporary_target_until && !x.boost_until);
+    const controls = x.pause_until ? control("resume","Resume heating") :
+      (x.boost_until ? control("cancel","End boost") : control("boost","Boost",blocked)) +
+      control("pause","Pause",blocked);
     return `<div class="room"><div><strong>${esc(this.cfg.names?.[id] || x.friendly_name || id)}</strong>
       <small>${esc(reason)}${x.locked ? " · Locked" : ""}</small></div>
       <div>${temp(x.current_temperature)} → ${temp(x.temperature)}
       <small class="${heat?"hot":""}">${action}</small></div>
-      <button data-${button}="${esc(id)}" ${unavailable?"disabled":""}>${x.boost_until?"End boost":"Boost"}</button></div>`;
+      <div class="controls">${controls}</div></div>`;
   }
   render() {
     if (!this.h) return;
@@ -122,9 +130,9 @@ class ClimastarPlanner extends HTMLElement {
       button,select,input{font:inherit;font-size:14px;color:inherit;background:var(--secondary-background-color);border:1px solid #8885;border-radius:12px;min-height:44px;padding:6px 12px;cursor:pointer;max-width:100%;box-sizing:border-box}
       button:hover,button.active{background:#166a60;color:white}button:disabled{opacity:.45}
       .room{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:center;padding:15px 0;border-bottom:1px solid #8883}
-      .room div{overflow-wrap:anywhere}.hot{color:#e68632} .day{display:grid;grid-template-columns:80px 1fr;gap:8px;padding:10px 0;border-bottom:1px solid #8883}
+      .controls{display:flex;gap:6px;justify-content:flex-end}.room div{overflow-wrap:anywhere}.hot{color:#e68632} .day{display:grid;grid-template-columns:80px 1fr;gap:8px;padding:10px 0;border-bottom:1px solid #8883}
       .day span{font-variant-numeric:tabular-nums}.day:last-child{border:0}
-      @media(max-width:520px){article{padding:6px}section,header{padding:14px}.room{gap:7px;font-size:14px}button{padding:5px 9px}.day{grid-template-columns:58px 1fr}}
+      @media(max-width:520px){article{padding:6px}section,header{padding:14px}.room{gap:7px;font-size:14px;grid-template-columns:1fr auto}.controls{grid-column:1/-1}.controls button{flex:1}button{padding:5px 9px}.day{grid-template-columns:58px 1fr}}
     </style><article><header><div class="bar"><small>HEATING PLANNER</small>
     ${this.cfg.edit && this.h.user?.is_admin ? '<a href="/config/automation/edit/'+encodeURIComponent(this.cfg.edit)+'">Edit rules</a>':""}</div>
     <h1>${disabled?"Planner unavailable":a.pending?"Updating…":stale?"Check calendar":esc(s.state)}</h1>
@@ -135,8 +143,8 @@ class ClimastarPlanner extends HTMLElement {
     ${this.trip?`<label>Away until · ${esc(timezone)}<div class="row"><input type="datetime-local" value="${esc(this.until||"")}"><button data-choice="away" ${disabled?"disabled":""}>Apply away</button></div></label>`:""}
     <small>Leave the return time blank for midnight. Resume clears your dashboard choice. Calendar absences still apply.</small>
     <div role="status">${esc(this.message || "")}</div></section>
-    <section><div class="bar"><h2>Rooms</h2><label>Boost <select>${[30,60,120].map(m=>`<option value="${m}" ${m===(this.minutes||60)?"selected":""}>${m} min</option>`).join("")}</select></label></div>
-    <small>Current → target · Reasons show the plan. Actual heat depends on the heater.</small>${rooms}</section>
+    <section><div class="bar"><h2>Rooms</h2><label>Duration <select>${[30,60,120].map(m=>`<option value="${m}" ${m===(this.minutes||60)?"selected":""}>${m} min</option>`).join("")}</select></label></div>
+    <small>Current → target · Boost uses Comfort. Pause holds Frost, then resumes Auto.</small>${rooms}</section>
     <section><h2>Next seven days</h2><small>${stale?"Last known plan · ":""}Local time · ${esc(this.cfg.first || "Person 1")}${this.cfg.second===false?"":" / "+esc(this.cfg.second || "Person 2")} · Working means working at home</small>
     ${(a.forecast || []).map(([day,changes])=>`<div class="day"><strong>${esc(day)}</strong><div>${changes.map(([at,label])=>`<span>${esc(at)} &nbsp; ${esc(label)}</span>`).join("<br>")}</div></div>`).join("")}
     </section></article>`;

@@ -82,6 +82,14 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         hass, DOMAIN, "cancel_boost", entity_domain="climate", func="async_cancel_boost",
         schema={},
     )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "pause_heating", entity_domain="climate", func="async_pause_heating",
+        schema={vol.Required("minutes"): vol.All(vol.Any(int, str), vol.Coerce(int), vol.In([30, 60, 120]))},
+    )
+    async_register_platform_entity_service(
+        hass, DOMAIN, "resume_heating", entity_domain="climate", func="async_resume_heating",
+        schema={},
+    )
     from homeassistant.helpers import config_validation as cv
 
     async_register_platform_entity_service(
