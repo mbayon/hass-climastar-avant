@@ -45,7 +45,11 @@ class Comfort:
     def attributes(self):
         values = {}
         if self.pending:
-            values["boost_until"] = self.pending["until"]
+            if self.pending.get("scheduled"):
+                values["temporary_target_until"] = self.pending["until"]
+                values["temporary_target"] = self.pending["target"]
+            else:
+                values["boost_until"] = self.pending["until"]
         if self.recovery:
             values["comfort_recovery"] = dict(self.recovery)
         return values
@@ -77,24 +81,75 @@ class Comfort:
             entity = self.entity
             heater = entity.heater
             target = comfort_target(heater)
-            if (self.pending or not entity.available or heater.status.get("mode") != "auto"
+            owned = self.owns_target()
+            if ((self.pending and not owned) or not entity.available
+                    or (not owned and heater.status.get("mode") != "auto")
                     or heater.status.get("window_open") or heater.status.get("locked")
                     or target is None or not 6 <= target <= entity.max_temp
                     or heater.target_temperature is None or target < heater.target_temperature
                     or minutes not in (30, 60, 120)):
                 raise HomeAssistantError("Boost needs Auto, a closed window and a valid Comfort target")
+            await self._hold(target, dt_util.utcnow() + timedelta(minutes=minutes), False)
+
+    def owns_target(self):
+        heater = self.entity.heater
+        return bool(self.pending and self.pending.get("scheduled")
+                    and heater.status.get("mode") == "manual" and heater.unit == "C"
+                    and heater.target_temperature == self.pending["target"])
+
+    async def temporary(self, temperature=None, until=None):
+        """Apply an automation-owned hold or release only that hold."""
+        async with self.lock:
+            entity = self.entity
+            heater = entity.heater
             now = dt_util.utcnow()
-            record = {"target": target, "until": (now + timedelta(minutes=minutes)).isoformat(),
-                      "confirm_by": (now + timedelta(seconds=60)).isoformat()}
-            # A request can time out after reaching the device. Arm recovery first.
-            await self.store.async_save(record)
-            if await self.store.async_load() != record:
-                raise HomeAssistantError("Could not save boost expiry")
-            self.pending = record
-            entity.async_write_ha_state()
-            await entity._runtime.client.async_set_target_temperature(
-                entity._gateway_id, entity._address, target, "C"
-            )
+            if not entity.available or (self.pending and not self.pending.get("scheduled")):
+                return
+            if temperature is None and until is None:
+                if self.pending:
+                    await self.reconcile(now, cancel=True)
+                    entity.async_write_ha_state()
+                return
+            if (temperature is None or until is None or until.tzinfo is None
+                    or not now < until <= now + timedelta(days=32)
+                    or heater.unit != "C" or not 5 <= temperature <= entity.max_temp
+                    or not (temperature * 2).is_integer()):
+                raise HomeAssistantError("Expected a valid Celsius target and future deadline")
+            if heater.status.get("locked") or heater.status.get("window_open"):
+                return
+            if self.pending:
+                if not self.owns_target():
+                    return
+                if self.pending["target"] == temperature:
+                    remaining = datetime.fromisoformat(self.pending["until"])
+                    if until < remaining or remaining <= now + timedelta(minutes=15):
+                        if abs((until - remaining).total_seconds()) >= 30:
+                            await self._save({**self.pending, "until": until.isoformat()})
+                    return
+            elif heater.status.get("mode") != "auto":
+                return
+            await self._hold(temperature, until, True)
+
+    async def _save(self, record):
+        await self.store.async_save(record)
+        if await self.store.async_load() != record:
+            raise HomeAssistantError("Could not save temporary target expiry")
+        self.pending = record
+        self.entity.async_write_ha_state()
+
+    async def _hold(self, target, until, scheduled):
+        # A request can time out after reaching the device. Arm recovery first.
+        now = dt_util.utcnow()
+        previous = self.pending
+        record = {"target": target, "until": until.isoformat(), "scheduled": scheduled,
+                  "confirm_by": (now + timedelta(seconds=60)).isoformat()}
+        if previous:
+            record["prior"] = {k: v for k, v in previous.items() if k != "prior"}
+        await self._save(record)
+        entity = self.entity
+        await entity._runtime.client.async_set_target_temperature(
+            entity._gateway_id, entity._address, target, "C"
+        )
 
     async def reconcile(self, now, cancel=False):
         entity = self.entity
@@ -103,12 +158,21 @@ class Comfort:
         if not record or not entity.available:
             return
         mode = heater.status.get("mode")
-        if mode == "auto" and now < datetime.fromisoformat(record["confirm_by"]):
+        prior = record.get("prior")
+        unchanged = (prior and mode == "manual" and heater.target_temperature == prior["target"]
+                     and heater.target_temperature != record["target"])
+        if (mode == "auto" or unchanged) and now < datetime.fromisoformat(record["confirm_by"]):
             if cancel:
                 record = {**record, "until": now.isoformat()}
                 await self.store.async_save(record)
                 self.pending = record
             return
+        if unchanged:
+            await self._save(prior)
+            record = prior
+        elif prior and mode == "manual" and heater.target_temperature == record["target"]:
+            record = {k: v for k, v in record.items() if k != "prior"}
+            await self._save(record)
         if mode is None or (mode == "manual" and heater.target_temperature is None):
             return
         if (mode != "manual" or heater.unit != "C"
