@@ -312,6 +312,22 @@ The card shows actual temperatures, requested targets and planned reasons.
 It can take a cloud update for them to agree. Each preview row begins at
 midnight or the latest check today. Later entries show timed changes.
 
+#### Room control badges (0.7.3)
+
+Each room shows who controls its current target. The heating or idle indicator
+shows what the radiator is doing right now.
+
+- **Auto** follows the heater’s weekly program. “Calendar · Monitoring Auto”
+  means the target already matches the plan. The calendar can take over if it changes.
+- **Calendar** means the planner is holding a target until the time shown.
+  The heater itself reports Manual (Heat) during this hold. The integration
+  checks the reported target before setting `temporary_target_active` to true.
+- **Manual** covers a manual setpoint, Boost or Pause. The detail below the
+  room name identifies the hold.
+
+Unavailable rooms have no badge. Refresh the dashboard after updating.
+Existing planner configuration and automations remain unchanged.
+
 #### Planner labels (0.7.1)
 
 Each person has one status, **Home working**, **Home holidays** or **Away**.
