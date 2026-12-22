@@ -51,6 +51,8 @@ class Comfort:
             elif self.pending.get("scheduled"):
                 values["temporary_target_until"] = self.pending["until"]
                 values["temporary_target"] = self.pending["target"]
+                if self.watching_auto:
+                    values["temporary_target_monitoring"] = True
             else:
                 values["boost_until"] = self.pending["until"]
         if self.recovery:
@@ -79,13 +81,18 @@ class Comfort:
             await self.store.async_save({})
             self.pending = None
 
+    @property
+    def watching_auto(self):
+        """A matching Auto setpoint requires no manual write or release."""
+        return bool(self.pending and self.pending.get("watch_auto"))
+
     async def start(self, minutes):
         async with self.lock:
             entity = self.entity
             heater = entity.heater
             target = comfort_target(heater)
             owned = self.owns_target()
-            if ((self.pending and not owned) or not entity.available
+            if ((self.pending and not self.watching_auto and not owned) or not entity.available
                     or (not owned and heater.status.get("mode") != "auto")
                     or heater.status.get("window_open") or heater.status.get("locked")
                     or target is None or not 6 <= target <= entity.max_temp
@@ -109,7 +116,7 @@ class Comfort:
                     or not (frost * 2).is_integer() or heater.target_temperature is None
                     or frost > heater.target_temperature):
                 raise HomeAssistantError("Pause needs a valid Frost setting and an unlocked heater with a closed window")
-            if self.pending:
+            if self.pending and not self.watching_auto:
                 if (self.pending.get("paused") or heater.status.get("mode") != "manual"
                         or heater.target_temperature != self.pending["target"]):
                     raise HomeAssistantError("Check the existing hold before pausing")
@@ -119,7 +126,7 @@ class Comfort:
 
     def owns_target(self):
         heater = self.entity.heater
-        return bool(self.pending and self.pending.get("scheduled")
+        return bool(self.pending and not self.watching_auto and self.pending.get("scheduled")
                     and heater.status.get("mode") == "manual" and heater.unit == "C"
                     and heater.target_temperature == self.pending["target"])
 
@@ -143,7 +150,7 @@ class Comfort:
                 raise HomeAssistantError("Expected a valid Celsius target and future deadline")
             if heater.status.get("locked") or heater.status.get("window_open"):
                 return
-            if self.pending:
+            if self.pending and not self.watching_auto:
                 if not self.owns_target():
                     return
                 if self.pending["target"] == temperature:
@@ -153,6 +160,17 @@ class Comfort:
                             await self._save({**self.pending, "until": until.isoformat()})
                     return
             elif heater.status.get("mode") != "auto":
+                return
+            elif heater.target_temperature == temperature:
+                # A command sent before the hourly program update can recall
+                # an unrelated saved manual temperature. Wait for divergence.
+                if self.watching_auto and self.pending["target"] == temperature:
+                    remaining = datetime.fromisoformat(self.pending["until"])
+                    if until == remaining or (until > remaining > now + timedelta(minutes=15)):
+                        return
+                await self._save({"target": temperature, "until": until.isoformat(),
+                                  "scheduled": True, "watch_auto": True,
+                                  "confirm_by": now.isoformat()})
                 return
             await self._hold(temperature, until, True)
 
@@ -166,7 +184,7 @@ class Comfort:
     async def _hold(self, target, until, scheduled, *, paused=False):
         # A request can time out after reaching the device. Arm recovery first.
         now = dt_util.utcnow()
-        previous = self.pending
+        previous = None if self.watching_auto else self.pending
         record = {"target": target, "until": until.isoformat(), "scheduled": scheduled,
                   "confirm_by": (now + timedelta(seconds=60)).isoformat()}
         if paused:
@@ -186,6 +204,16 @@ class Comfort:
         if not record or not entity.available:
             return
         mode = heater.status.get("mode")
+        if self.watching_auto:
+            until = datetime.fromisoformat(record["until"])
+            if (cancel or now >= until or mode != "auto" or heater.unit != "C"
+                    or heater.status.get("locked") or heater.status.get("window_open")
+                    or record["target"] > entity.max_temp):
+                await self.clear()
+            elif (heater.target_temperature is not None
+                  and heater.target_temperature != record["target"]):
+                await self._hold(record["target"], until, True)
+            return
         prior = record.get("prior")
         unchanged = (prior and mode == "manual" and heater.target_temperature == prior["target"]
                      and heater.target_temperature != record["target"])
@@ -227,6 +255,6 @@ class Comfort:
             try:
                 await self.reconcile(now)
             except (ClimastarError, TimeoutError):
-                _LOGGER.warning("Unable to end temporary temperature hold, retrying in 30 seconds")
+                _LOGGER.warning("Unable to reconcile temporary temperature hold, checking in 30 seconds")
             if before != self.attributes:
                 self.entity.async_write_ha_state()

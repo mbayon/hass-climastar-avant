@@ -76,6 +76,10 @@ class ClimastarPlanner extends HTMLElement {
       x.pause_until ? "Paused at " + temp(x.pause_target) + " until " +
         new Date(x.pause_until).toLocaleTimeString([], {timeZone:this.h.config.time_zone,hour:"2-digit",minute:"2-digit"}) :
       x.boost_until ? "Comfort boost" :
+      x.temporary_target_monitoring && s.state === "auto" ? "Calendar · Monitoring Auto" :
+      x.temporary_target_until && x.native_mode === "manual" ?
+        "Calendar requested " + temp(x.temporary_target) + " until " +
+        new Date(x.temporary_target_until).toLocaleTimeString([], {timeZone:this.h.config.time_zone,hour:"2-digit",minute:"2-digit"}) :
       s.state === "off" ? "Heater disabled" : x.native_mode === "manual" && !x.temporary_target_until ? "Manual hold" :
       stale ? "Plan unconfirmed" : role === "Week" ?
       (a.rooms.office.includes(id) && Object.values(a.people).some(v => personLabel(v) === "Home working")

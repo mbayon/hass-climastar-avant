@@ -220,6 +220,16 @@ the target again. Later deadlines renew within the last 15 minutes.
 Expiry is managed by Home Assistant and requires connectivity to resume Auto.
 Release active holds before uninstalling. The heater week stays intact.
 
+From 0.7.2, if Auto still reports the requested target at an hourly change,
+the integration monitors it instead of sending a same-temperature Manual
+command. This avoids recalling a previously saved manual temperature.
+While `temporary_target_monitoring` is true the room remains in Auto.
+If the reported Auto target changes during the hold, the next 30-second
+check applies the calendar target. A manual selection takes precedence.
+The planner distinguishes monitoring Auto from a calendar-requested manual
+hold. If a separate manual setting is already active, return the heater to
+Auto to allow the next calendar check to take effect.
+
 Register the existing `/climastar_avant/week.js` module once and refresh the
 browser. Add this optional card to a dashboard.
 

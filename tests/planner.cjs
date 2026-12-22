@@ -24,6 +24,8 @@ const assert = require("node:assert/strict");
       states["climate.bed"].state="heat";
       Object.assign(states["climate.bed"].attributes,{pause_until:new Date(Date.now()+3600000).toISOString(),
         pause_target:5,temperature:5});
+      Object.assign(states["climate.office"].attributes,{temporary_target_monitoring:true,
+        temporary_target:17,temporary_target_until:new Date(Date.now()+1800000).toISOString()});
       document.body.append(card);
       window.calls=[];
       card.hass={config:{time_zone:"Europe/Madrid"},states,user:{is_admin:true},callService:async(...args)=>calls.push(args)};
@@ -32,6 +34,7 @@ const assert = require("node:assert/strict");
     assert.doesNotMatch(visible, /\boff\b/i);
     assert.match(visible, /Person 1\s+Home holidays/);
     assert.match(visible, /Home working/);
+    assert.match(visible, /Calendar · Monitoring Auto/);
     for (const [width,name] of [[1080,"desktop"],[390,"phone"]]) {
       await p.setViewport({width,height:820});
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
