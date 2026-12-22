@@ -21,6 +21,10 @@ const assert = require("node:assert/strict");
         temperature:[17,17,17][i],true_radiant_active:i===0,hvac_action:i===0?"heating":"idle"}});
       const card = document.createElement("climastar-planner");
       card.setConfig({entity:"sensor.plan",automation:"automation.calendar",first:"Person 1",second:"Person 2",edit:"calendar"});
+      states["climate.lounge"].state="heat";
+      Object.assign(states["climate.lounge"].attributes,{native_mode:"manual",temperature:22,
+        true_radiant_active:false,temporary_target_active:true,temporary_target:22,
+        temporary_target_until:new Date(Date.now()+3600000).toISOString()});
       states["climate.bed"].state="heat";
       Object.assign(states["climate.bed"].attributes,{pause_until:new Date(Date.now()+3600000).toISOString(),
         pause_target:5,temperature:5});
@@ -40,6 +44,25 @@ const assert = require("node:assert/strict");
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       if (process.env.PREVIEW) await p.screenshot({path:process.env.PREVIEW+"/"+name+".png",fullPage:true});
     }
+    const badges = await p.evaluate(()=>{
+      const card=document.querySelector("climastar-planner");
+      const read=()=>Array.from(card.shadowRoot.querySelectorAll(".room"),
+        row=>row.querySelector(".controller")?.textContent ?? null);
+      const original=card.h;
+      const result=[read()];
+      const lounge=original.states["climate.lounge"];
+      for(const [state,attributes] of [
+        ["heat",{...lounge.attributes,temperature:20,temporary_target_active:false}],
+        ["heat",{temperature:22,boost_until:lounge.attributes.temporary_target_until}],
+        ["auto",{temperature:17}],["unavailable",{}],["unknown",{}]
+      ]) {
+        card.hass={...original,states:{...original.states,"climate.lounge":{state,attributes}}};
+        result.push(read()[0]);
+      }
+      card.hass=original;
+      return result;
+    });
+    assert.deepEqual(badges,[["Calendar","Manual","Auto"],"Manual","Manual","Auto",null,null]);
     const calls = await p.evaluate(async()=>{
       const root=document.querySelector("climastar-planner").shadowRoot;
       for(const key of ["both","first_off","second_off","first_away","second_away","calendar"]) {

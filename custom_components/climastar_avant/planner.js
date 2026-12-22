@@ -72,15 +72,17 @@ class ClimastarPlanner extends HTMLElement {
   room(id, role, a, stale) {
     const s = this.h.states[id], x = s?.attributes || {};
     const unavailable = !s || ["unavailable","unknown"].includes(s.state);
+    const controller = s?.state === "auto" ? "Auto" :
+      s?.state === "heat" ? (x.temporary_target_active ? "Calendar" : "Manual") : null;
     const reason = unavailable ? "Unavailable" :
       x.pause_until ? "Paused at " + temp(x.pause_target) + " until " +
         new Date(x.pause_until).toLocaleTimeString([], {timeZone:this.h.config.time_zone,hour:"2-digit",minute:"2-digit"}) :
       x.boost_until ? "Comfort boost" :
       x.temporary_target_monitoring && s.state === "auto" ? "Calendar · Monitoring Auto" :
-      x.temporary_target_until && x.native_mode === "manual" ?
-        "Calendar requested " + temp(x.temporary_target) + " until " +
+      controller === "Calendar" ?
+        "Holding " + temp(x.temperature) + " until " +
         new Date(x.temporary_target_until).toLocaleTimeString([], {timeZone:this.h.config.time_zone,hour:"2-digit",minute:"2-digit"}) :
-      s.state === "off" ? "Heater disabled" : x.native_mode === "manual" && !x.temporary_target_until ? "Manual hold" :
+      s.state === "off" ? "Heater disabled" : controller === "Manual" ? "Manual hold" :
       stale ? "Plan unconfirmed" : role === "Week" ?
       (a.rooms.office.includes(id) && Object.values(a.people).some(v => personLabel(v) === "Home working")
         ? "Working at home · Weekly schedule" : "Weekly schedule") :
@@ -109,7 +111,8 @@ class ClimastarPlanner extends HTMLElement {
     const controls = x.pause_until ? control("resume","Resume heating") :
       (x.boost_until ? control("cancel","End boost") : control("boost","Boost",blocked)) +
       control("pause","Pause",blocked);
-    return `<div class="room"><div><strong>${esc(this.cfg.names?.[id] || x.friendly_name || id)}</strong>
+    return `<div class="room"><div><div class="heading"><strong>${esc(this.cfg.names?.[id] || x.friendly_name || id)}</strong>
+        ${controller ? `<span class="controller ${controller}" aria-label="Control source: ${controller}">${controller}</span>` : ""}</div>
       <small>${esc(reason)}${x.locked ? " · Locked" : ""}</small></div>
       <div>${temp(x.current_temperature)} → ${temp(x.temperature)}
       <small class="${heat?"hot":""}">${action}</small></div>
@@ -147,6 +150,9 @@ class ClimastarPlanner extends HTMLElement {
       button,select,input{font:inherit;font-size:14px;color:inherit;background:var(--secondary-background-color);border:1px solid #8885;border-radius:12px;min-height:44px;padding:6px 12px;cursor:pointer;max-width:100%;box-sizing:border-box}
       button:hover,button.active{background:#166a60;color:white}button:disabled{opacity:.45}
       .room{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:center;padding:15px 0;border-bottom:1px solid #8883}
+      .heading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:4px}
+      .controller{border-radius:12px;padding:2px 8px;font-size:12px;font-weight:600;line-height:16px;white-space:nowrap}
+      .Auto{background:#d2f3e7;color:#105443}.Calendar{background:#dbeafe;color:#174583}.Manual{background:#ffeac4;color:#744000}
       .controls{display:flex;gap:6px;justify-content:flex-end}.room div{overflow-wrap:anywhere}.hot{color:#e68632} .day{display:grid;grid-template-columns:80px 1fr;gap:8px;padding:10px 0;border-bottom:1px solid #8883}
       .day span{font-variant-numeric:tabular-nums}.day:last-child{border:0}
       @media(max-width:520px){article{padding:6px}section,header{padding:14px}.choices button{font-size:13px}.room{gap:7px;font-size:14px;grid-template-columns:1fr auto}.controls{grid-column:1/-1}.controls button{flex:1}button{padding:5px 9px}.day{grid-template-columns:58px 1fr}}

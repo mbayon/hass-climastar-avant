@@ -51,6 +51,7 @@ class Comfort:
             elif self.pending.get("scheduled"):
                 values["temporary_target_until"] = self.pending["until"]
                 values["temporary_target"] = self.pending["target"]
+                values["temporary_target_active"] = self.owns_target()
                 if self.watching_auto:
                     values["temporary_target_monitoring"] = True
             else:

@@ -71,6 +71,7 @@ async def test_auto_at_hour_boundary(room, scheduled):
     end = now + timedelta(minutes=30)
     await hold.temporary(17, end)
     assert hold.attributes["temporary_target_monitoring"]
+    assert not hold.attributes["temporary_target_active"]
     await hold.tick(now + timedelta(seconds=1))
     client.async_set_target_temperature.assert_not_awaited()
 
@@ -83,6 +84,10 @@ async def test_auto_at_hour_boundary(room, scheduled):
     assert client.async_set_target_temperature.await_args.args[-2:] == (17, "C")
     room.heater.status.update(mode="manual", stemp="17")
     await restored.tick(now + timedelta(minutes=2))
+    assert restored.attributes["temporary_target_active"]
+    room.heater.status.update(stemp="20")
+    assert not restored.attributes["temporary_target_active"]
+    room.heater.status.update(stemp="17")
     await restored.tick(end)
     client.async_set_heater_mode.assert_awaited_once()
 
